@@ -60,4 +60,36 @@ struct GenerateResult {
     GenerationMetrics metrics;
     std::string message;
 };
+
+// 特殊机制布局配置：数量按“机制对”计，ID 由布局器按 0..3 分配。
+struct MechanicsConfig {
+    int keyDoorPairs = 0;
+    int portalPairs = 0;
+    int traps = 0;
+    int switchGatePairs = 0;
+    int trapPenalty = 4;
+    bool empty() const {
+        return keyDoorPairs == 0 && portalPairs == 0 && traps == 0 && switchGatePairs == 0;
+    }
+};
+
+// 布局结果：只代表结构与数量校验通过，不代表完整状态可解（可解性由 B 判定、C 组织重试）。
+struct LayoutResult {
+    GenerationStatus status = GenerationStatus::InternalError;
+    std::optional<Maze> maze;
+    std::string message;
+    explicit operator bool() const {
+        return status == GenerationStatus::Success;
+    }
+};
+
+// 两种生成算法的横向比较结果，供比较面板直接使用。
+struct GenerationComparison {
+    ComparisonMode mode = ComparisonMode::Effect;
+    std::uint32_t seed = 42;
+    GenerateResult kruskal;
+    GenerateResult prim;
+    bool identicalWalls = false;
+    bool sameDeadEndRatio = false;
+};
 } // namespace mazelab
