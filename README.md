@@ -1,3 +1,24 @@
+# 当前可运行内容：B 的搜索与实验模块
+
+B 模块已经实现五个独立搜索选项、共享特殊机制、路径验证、运行控制、真实步骤事件及性能实验。A/C 尚未交付的公共代码补入了最小依赖种子，范围见 [接口接入说明](docs/interface_contract.md)。完整 GUI 尚未实现。
+
+```powershell
+.\tools\build_b.ps1 -Configuration Release
+.\build\Release\mazelab_benchmark.exe .\docs\experiments\B_release
+python .\tools\verify_benchmark.py
+```
+
+脚本使用 PATH 或自动发现的 Visual Studio CMake；需要 C++17 编译器和 Python 3。找到 Qt6 Core/Test 时启用 Qt 适配与 Qt Test；本机已验证的是无需 Qt 的独立模式。通用命令：`cmake -S . -B build -DBUILD_TESTING=ON`、`cmake --build build --config Release`、`ctest --test-dir build -C Release --output-on-failure`。
+
+- [B 搜索设计](docs/search_design.md)
+- [真实测试记录](docs/test_records_B.md)
+- [实验分析与数据](docs/performance_analysis.md)
+- [A/C 接入合同](docs/interface_contract.md)
+
+以下保留原始项目方案，描述的是完整团队目标，不能将其中的计划项目当作当前已经实现。
+
+---
+
 # MazeLab — 智能迷宫生成与算法探索平台
 
 > 文档版本：v1.0｜用途：项目设计、三人协作、AI 编程实现与验收依据  

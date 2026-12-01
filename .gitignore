@@ -1,0 +1,7 @@
+/build*/
+/.vs/
+/.idea/
+*.user
+/dist/
+/out/
+__pycache__/
