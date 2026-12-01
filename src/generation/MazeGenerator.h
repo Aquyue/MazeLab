@@ -3,7 +3,6 @@
 #include "common/StepEvent.h"
 #include "generation/GenerationTypes.h"
 #include <algorithm>
-#include "common/StepEvent.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -27,7 +26,7 @@ class EventEmitter {
     void finishRun(const RunPayload& payload) {
         push(StepKind::RunFinished, payload);
     }
-    void emitEvent(StepKind kind, StepPayload payload) {
+    void emit(StepKind kind, StepPayload payload) {
         if (payloadCount_ >= maxEvents_) {
             truncated_ = true;
             return;
