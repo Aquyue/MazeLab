@@ -1,4 +1,5 @@
 #include "common/Maze.h"
+#include <algorithm>
 #include <map>
 #include <queue>
 #include <set>
@@ -69,6 +70,22 @@ void Maze::setSpecial(const SpecialElement& e) {
     mutableCell(e.at).special = e;
     if (e.kind == SpecialKind::Portal && e.id >= 0 && e.id < 4)
         portalIndex_[e.id].push_back(e.at);
+}
+bool Maze::removeSpecial(Position p) {
+    if (!contains(p))
+        return false;
+    Cell& target = mutableCell(p);
+    if (!target.special)
+        return false;
+    if (target.special->kind == SpecialKind::Portal) {
+        const int id = target.special->id;
+        if (id >= 0 && id < 4) {
+            auto& entries = portalIndex_[static_cast<std::size_t>(id)];
+            entries.erase(std::remove(entries.begin(), entries.end(), p), entries.end());
+        }
+    }
+    target.special.reset();
+    return true;
 }
 std::vector<SpecialElement> Maze::specials() const {
     std::vector<SpecialElement> result;

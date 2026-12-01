@@ -21,6 +21,8 @@ class Maze {
     void openPassage(Position a, Position b);
     std::vector<Position> openNeighbors(Position p) const;
     void setSpecial(const SpecialElement& element);
+    // 移除指定格的特殊元素，同时维护传送门索引。返回是否真的移除了。
+    bool removeSpecial(Position p);
     std::vector<SpecialElement> specials() const;
     StructureValidation validateStructure() const;
     StructureValidation validateBase() const;
