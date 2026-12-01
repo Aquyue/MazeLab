@@ -9,10 +9,17 @@ if(MAZELAB_ENABLE_QT)
     find_package(Qt6 QUIET COMPONENTS Core Test)
 endif()
 add_library(MazeCore
-    src/common/Maze.cpp
+    src/common/Maze.cpp src/common/MazeIO.cpp
+    src/generation/UnionFind.cpp src/generation/KruskalGenerator.cpp
+    src/generation/PrimGenerator.cpp src/generation/GenerationService.cpp
+    src/generation/SpecialLayout.cpp
     src/search/StateTransition.cpp src/search/PathUtils.cpp
     src/search/BfsSolver.cpp src/search/DfsSolver.cpp src/search/AStarSolver.cpp src/search/SearchService.cpp)
 target_include_directories(MazeCore PUBLIC src)
+if(TARGET Qt6::Core)
+    target_compile_definitions(MazeCore PUBLIC MAZELAB_WITH_QT)
+    target_link_libraries(MazeCore PUBLIC Qt6::Core)
+endif()
 if(MSVC)
     target_compile_options(MazeCore PUBLIC /utf-8 PRIVATE /W4 /permissive-)
 else()
@@ -44,7 +51,7 @@ if(BUILD_TESTING)
         DEPENDS tests/generate_fixture_header.py tests/fixtures/search_cases.maze.json tests/fixtures/mechanics_cases.maze.json
         VERBATIM)
     add_custom_target(MazeLabFixtures DEPENDS "${FIXTURE_HEADER}")
-    foreach(suite IN ITEMS search mechanics benchmark)
+    foreach(suite IN ITEMS search mechanics benchmark union_find min_heap generation)
         add_executable(test_${suite} tests/test_${suite}.cpp tests/TestSupport.h)
         add_dependencies(test_${suite} MazeLabFixtures)
         target_include_directories(test_${suite} PRIVATE tests "${CMAKE_CURRENT_BINARY_DIR}/generated")
