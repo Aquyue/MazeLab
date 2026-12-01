@@ -27,7 +27,7 @@ class EventEmitter {
     void finishRun(const RunPayload& payload) {
         push(StepKind::RunFinished, payload);
     }
-    void emit(StepKind kind, StepPayload payload) {
+    void emitEvent(StepKind kind, StepPayload payload) {
         if (payloadCount_ >= maxEvents_) {
             truncated_ = true;
             return;
