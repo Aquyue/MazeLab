@@ -3,6 +3,7 @@
 #include "common/StepEvent.h"
 #include "generation/GenerationTypes.h"
 #include <algorithm>
+#include "common/StepEvent.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
