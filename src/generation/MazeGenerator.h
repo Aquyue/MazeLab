@@ -6,6 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <numeric>
+#include <random>
+#include <chrono>
+#include <exception>
 #include <utility>
 #include <vector>
 
@@ -26,7 +30,9 @@ class EventEmitter {
     void finishRun(const RunPayload& payload) {
         push(StepKind::RunFinished, payload);
     }
-    void emit(StepKind kind, StepPayload payload) {
+    void record(StepKind kind, StepPayload payload) {
+        if (!sink_)
+            return;
         if (payloadCount_ >= maxEvents_) {
             truncated_ = true;
             return;
@@ -92,35 +98,34 @@ inline std::size_t cellIndex(Position p, int cols) {
            static_cast<std::size_t>(p.col);
 }
 
-// salt 为 0 时边权只由 seed 与两端格决定：Kruskal 与 Prim 看到完全相同的一组边权，
-// 因此它们的最小生成树必然一致，用于 SharedWeights 正确性验证。
-inline std::int64_t edgeWeight(std::uint32_t seed, Position a, Position b, int salt) {
-    std::uint64_t h = static_cast<std::uint64_t>(seed) * 0x100000001B3ULL;
-    h ^= splitmix64(static_cast<std::uint64_t>(a.row) * 7919ULL + static_cast<std::uint64_t>(a.col));
-    h ^= splitmix64(static_cast<std::uint64_t>(b.row) * 104729ULL + static_cast<std::uint64_t>(b.col));
-    if (salt != 0)
-        h = splitmix64(h ^ (static_cast<std::uint64_t>(salt) * 0x9E3779B1ULL));
-    return static_cast<std::int64_t>(h % 100ULL) + 1;
+// The same row-major edge IDs and mt19937 shuffle give both algorithms identical unique weights.
+inline std::uint32_t generationSeed(const GenerateConfig& config) {
+    if (config.comparisonMode == ComparisonMode::SharedWeights)
+        return config.seed;
+    return config.seed ^
+           (config.algorithm == GenerateAlgorithm::Kruskal ? 0x9E3779B9u : 0x85EBCA6Bu);
 }
 
-inline std::vector<GridEdge> buildGridEdges(int rows, int cols, std::uint32_t seed, int salt) {
+inline std::vector<GridEdge> buildGridEdges(int rows, int cols, std::uint32_t seed, int = 0) {
     std::vector<GridEdge> edges;
     if (rows < 1 || cols < 1)
         return edges;
-    edges.reserve(static_cast<std::size_t>(rows) * static_cast<std::size_t>(cols) * 2U);
-    std::size_t id = 0;
+    edges.reserve(static_cast<std::size_t>(rows) * (cols - 1) +
+                  static_cast<std::size_t>(cols) * (rows - 1));
     for (int r = 0; r < rows; ++r)
         for (int c = 0; c < cols; ++c) {
-            const Position here{r, c};
-            if (c + 1 < cols) {
-                const Position right{r, c + 1};
-                edges.push_back({here, right, edgeWeight(seed, here, right, salt), id++});
-            }
-            if (r + 1 < rows) {
-                const Position down{r + 1, c};
-                edges.push_back({here, down, edgeWeight(seed, here, down, salt), id++});
-            }
+            Position p{r, c};
+            if (c + 1 < cols)
+                edges.push_back({p, {r, c + 1}, 0, edges.size()});
+            if (r + 1 < rows)
+                edges.push_back({p, {r + 1, c}, 0, edges.size()});
         }
+    std::vector<std::size_t> order(edges.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::mt19937 rng(seed);
+    std::shuffle(order.begin(), order.end(), rng);
+    for (std::size_t rank = 0; rank < order.size(); ++rank)
+        edges[order[rank]].weight = static_cast<std::int64_t>(rank) + 1;
     return edges;
 }
 
@@ -134,6 +139,40 @@ class IMazeGenerator {
   public:
     virtual ~IMazeGenerator() = default;
     virtual const char* name() const = 0;
+    GenerateResult generate(const GenerateConfig& config, RunControl& control,
+                            StepSink sink = {}) const {
+        EventEmitter events(control.taskId, name(), std::move(sink), control.limits.maxTraceEvents);
+        RunPayload start;
+        start.rows = config.rows;
+        start.cols = config.cols;
+        start.start = config.start;
+        start.goal = config.goal.value_or(Position{config.rows - 1, config.cols - 1});
+        start.status = "Running";
+        GenerateResult result;
+        try {
+            if (events.connected())
+                events.beginRun(start);
+            result = generate(config, control, events);
+            result.traceTruncated = events.truncated();
+            if (events.connected()) {
+                auto finish = start;
+                finish.status = toString(result.status);
+                finish.message = result.message;
+                finish.expandedStates = result.metrics.acceptedEdges;
+                finish.traceTruncated = result.traceTruncated;
+                events.finishRun(finish);
+            }
+        } catch (const std::exception& e) {
+            result = {};
+            result.status = GenerationStatus::InternalError;
+            result.message = e.what();
+        } catch (...) {
+            result = {};
+            result.status = GenerationStatus::InternalError;
+            result.message = "unknown generation exception";
+        }
+        return result;
+    }
     virtual GenerateResult generate(const GenerateConfig& config, RunControl& control,
                                     EventEmitter& events) const = 0;
 };
@@ -154,8 +193,19 @@ inline bool validateGenerateConfig(const GenerateConfig& config, std::string& er
         error = "goal 越界";
         return false;
     }
-    if (config.goal && *config.goal == config.start) {
-        error = "start 与 goal 不能重合";
+    if (config.algorithm != GenerateAlgorithm::Kruskal &&
+        config.algorithm != GenerateAlgorithm::Prim) {
+        error = "invalid generation algorithm";
+        return false;
+    }
+    if (config.difficulty != Difficulty::Easy && config.difficulty != Difficulty::Normal &&
+        config.difficulty != Difficulty::Hard && config.difficulty != Difficulty::Custom) {
+        error = "invalid difficulty";
+        return false;
+    }
+    if (config.comparisonMode != ComparisonMode::Effect &&
+        config.comparisonMode != ComparisonMode::SharedWeights) {
+        error = "invalid comparison mode";
         return false;
     }
     return true;

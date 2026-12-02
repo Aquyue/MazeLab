@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
             sets.unite(0, 1);
             sets.find(0);
             CHECK(sets.uniteCount() == 2);
-            CHECK(sets.findCount() == 1);
+            CHECK(sets.findCount() == 5);
         });
 
         test::check("事件：成功合并发 UnionDone，父指针变化发 ParentChange", [] {
@@ -99,14 +99,15 @@ int main(int argc, char** argv) {
 
             kinds.clear();
             CHECK(!sets.unite(1, 0));
-            CHECK(kinds.empty());
+            CHECK(std::count(kinds.begin(), kinds.end(), StepKind::FindStart) == 2);
+            CHECK(std::count(kinds.begin(), kinds.end(), StepKind::UnionDone) == 0);
+            CHECK(std::count(kinds.begin(), kinds.end(), StepKind::ParentChange) == 0);
         });
 
         test::check("事件：配额耗尽后置 truncated 且不再回调", [] {
             std::size_t delivered = 0;
             EventEmitter events(
-                "task-quota", "Prim",
-                [&delivered](const StepEvent&) { ++delivered; }, 2);
+                "task-quota", "Prim", [&delivered](const StepEvent&) { ++delivered; }, 2);
             UnionFind sets(4, &events);
             sets.unite(0, 1);
             sets.unite(2, 3);

@@ -17,9 +17,8 @@ namespace {
 constexpr int kMaxPairs = 4;
 
 std::vector<int> distancesFrom(const Maze& maze, Position origin) {
-    std::vector<int> distance(static_cast<std::size_t>(maze.rows()) *
-                                  static_cast<std::size_t>(maze.cols()),
-                              -1);
+    std::vector<int> distance(
+        static_cast<std::size_t>(maze.rows()) * static_cast<std::size_t>(maze.cols()), -1);
     if (!maze.contains(origin))
         return distance;
     std::queue<Position> queue;
@@ -42,16 +41,13 @@ std::vector<int> distancesFrom(const Maze& maze, Position origin) {
 
 std::vector<std::size_t> shuffled(const std::vector<std::size_t>& source, std::uint64_t salt) {
     std::vector<std::size_t> result = source;
-    std::uint64_t state = salt | 1ULL;
-    for (std::size_t i = result.size(); i > 1; --i) {
-        state = splitmix64(state);
-        const std::size_t j = static_cast<std::size_t>(state % i);
-        std::swap(result[i - 1], result[j]);
-    }
+    std::mt19937 rng(static_cast<std::uint32_t>(salt));
+    std::shuffle(result.begin(), result.end(), rng);
     return result;
 }
 
-bool validateCounts(const MechanicsConfig& config, int rows, int cols, std::string& error) {
+bool validateCounts(const MechanicsConfig& config, int rows, int cols, int reserved,
+                    std::string& error) {
     if (config.keyDoorPairs < 0 || config.portalPairs < 0 || config.traps < 0 ||
         config.switchGatePairs < 0) {
         error = "机制数量不能为负";
@@ -66,9 +62,9 @@ bool validateCounts(const MechanicsConfig& config, int rows, int cols, std::stri
         error = "trapPenalty 必须位于 1..99";
         return false;
     }
-    const long long required = 2LL * config.keyDoorPairs + 2LL * config.portalPairs +
-                               config.traps + 2LL * config.switchGatePairs;
-    const long long available = static_cast<long long>(rows) * cols - 2;
+    const long long required = 2LL * config.keyDoorPairs + 2LL * config.portalPairs + config.traps +
+                               2LL * config.switchGatePairs;
+    const long long available = static_cast<long long>(rows) * cols - reserved;
     if (required > available) {
         error = "可用格数不足以放置配置的机制数量";
         return false;
@@ -87,21 +83,30 @@ struct Candidate {
 LayoutResult SpecialLayout::place(const Maze& baseMaze, const MechanicsConfig& config,
                                   std::uint32_t seed) {
     LayoutResult result;
+    const auto baseValidation = baseMaze.validateStructure();
+    if (!baseValidation) {
+        result.status = GenerationStatus::InvalidInput;
+        result.message = baseValidation.message;
+        return result;
+    }
+    Maze maze = baseMaze;
+    if (!config.enabled) {
+        result.status = GenerationStatus::Success;
+        result.maze = std::move(maze);
+        return result;
+    }
     std::string error;
-    if (!validateCounts(config, baseMaze.rows(), baseMaze.cols(), error)) {
+    if (!validateCounts(config, baseMaze.rows(), baseMaze.cols(),
+                        baseMaze.start == baseMaze.goal ? 1 : 2, error)) {
         result.status = GenerationStatus::InvalidInput;
         result.message = error;
         return result;
     }
-
-    const StructureValidation baseValidation = baseMaze.validateStructure();
-    if (!baseValidation) {
+    if (!baseMaze.specials().empty()) {
         result.status = GenerationStatus::InvalidInput;
-        result.message = "基础迷宫结构不合法：" + baseValidation.message;
+        result.message = "layout requires a base without specials";
         return result;
     }
-
-    Maze maze = baseMaze;
     if (config.empty()) {
         result.status = GenerationStatus::Success;
         result.maze = std::move(maze);
@@ -111,7 +116,6 @@ LayoutResult SpecialLayout::place(const Maze& baseMaze, const MechanicsConfig& c
     const std::vector<int> distance = distancesFrom(baseMaze, baseMaze.start);
 
     std::vector<Candidate> near;
-    std::vector<Candidate> far;
     for (int r = 0; r < baseMaze.rows(); ++r)
         for (int c = 0; c < baseMaze.cols(); ++c) {
             const Position at{r, c};
@@ -127,10 +131,9 @@ LayoutResult SpecialLayout::place(const Maze& baseMaze, const MechanicsConfig& c
                 continue;
             near.push_back(candidate);
         }
-    if (near.size() <
-        static_cast<std::size_t>(2 * config.keyDoorPairs + 2 * config.portalPairs + config.traps +
-                                 2 * config.switchGatePairs)) {
-        result.status = GenerationStatus::LayoutUnsolvable;
+    if (near.size() < static_cast<std::size_t>(2 * config.keyDoorPairs + 2 * config.portalPairs +
+                                               config.traps + 2 * config.switchGatePairs)) {
+        result.status = GenerationStatus::InvalidInput;
         result.message = "可从起点到达的空闲格不足，无法放置全部机制";
         return result;
     }
@@ -142,8 +145,9 @@ LayoutResult SpecialLayout::place(const Maze& baseMaze, const MechanicsConfig& c
     for (std::size_t i = 0; i < order.size(); ++i)
         order[i] = i;
     order = shuffled(order, splitmix64(static_cast<std::uint64_t>(seed) * 31ULL + 17ULL));
-    std::stable_sort(order.begin(), order.end(),
-                     [&near](std::size_t a, std::size_t b) { return near[a].distance < near[b].distance; });
+    std::stable_sort(order.begin(), order.end(), [&near](std::size_t a, std::size_t b) {
+        return near[a].distance < near[b].distance;
+    });
 
     const std::size_t total = order.size();
     std::size_t head = 0;
@@ -245,20 +249,20 @@ LayoutResult SpecialLayout::place(const Maze& baseMaze, const MechanicsConfig& c
     }
 
     if (exhausted) {
-        result.status = GenerationStatus::LayoutUnsolvable;
+        result.status = GenerationStatus::InvalidInput;
         result.message = "放置机制时可用格不足，布局未完成";
         return result;
     }
 
     const StructureValidation layoutValidation = maze.validateStructure();
     if (!layoutValidation) {
-        result.status = GenerationStatus::LayoutUnsolvable;
+        result.status = GenerationStatus::InvalidInput;
         result.message = "布局结构校验失败：" + layoutValidation.message;
         return result;
     }
     const StructureValidation countCheck = validateLayout(maze, config);
     if (!countCheck) {
-        result.status = GenerationStatus::LayoutUnsolvable;
+        result.status = GenerationStatus::InvalidInput;
         result.message = countCheck.message;
         return result;
     }
@@ -269,6 +273,10 @@ LayoutResult SpecialLayout::place(const Maze& baseMaze, const MechanicsConfig& c
 }
 
 StructureValidation SpecialLayout::validateLayout(const Maze& maze, const MechanicsConfig& config) {
+    MechanicsConfig expected = config;
+    if (!expected.enabled)
+        expected.keyDoorPairs = expected.portalPairs = expected.traps = expected.switchGatePairs =
+            0;
     const StructureValidation structure = maze.validateStructure();
     if (!structure)
         return structure;
@@ -296,13 +304,13 @@ StructureValidation SpecialLayout::validateLayout(const Maze& maze, const Mechan
             break;
         }
     }
-    if (keys != config.keyDoorPairs || doors != config.keyDoorPairs)
+    if (keys != expected.keyDoorPairs || doors != expected.keyDoorPairs)
         return {false, "钥匙或门数量与配置不一致"};
-    if (switches != config.switchGatePairs || gates != config.switchGatePairs)
+    if (switches != expected.switchGatePairs || gates != expected.switchGatePairs)
         return {false, "开关或机关门数量与配置不一致"};
-    if (portals != config.portalPairs * 2)
+    if (portals != expected.portalPairs * 2)
         return {false, "传送门端点数与配置不一致"};
-    if (traps != config.traps)
+    if (traps != expected.traps)
         return {false, "陷阱数量与配置不一致"};
     return {true, {}};
 }

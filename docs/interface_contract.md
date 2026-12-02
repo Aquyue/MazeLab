@@ -1,77 +1,72 @@
-# MazeLab B 接入合同 v0.1
+# MazeLab A/B 接入合同 v0.2
 
-日期：2026-12-01。依据项目方案第 4 节。当前仓库起初只有方案与 README，没有 A/C 的冻结头文件；本文记录本次实现的共享接口种子，供 A/C 合并审查，并不表示其他成员已确认。
+日期：2026-12-02。当前代码位于本地 `dev`，基于 A 分支 `0267a30`；它已经包含 B 的 `f523d32` 和 main 的 PR #1 合并。此次整合增加真实工作流、生成实验默认接入及联合测试，尚不包含 C 的 GUI。
 
-## 文件归属与当前边界
+## 归属与依赖
 
-- B 的正式实现：`src/search/*`、`src/lab/BenchmarkRunner.*`，及 B 的三组测试、fixtures、设计和实验记录。
-- 为单独编译 B，补入 A 维护位置的最小真实依赖：`common/Types.h`、`Maze.h/.cpp`、`generation/MinHeap.h`、`GenerationTypes.h`。
-- 补入 C 维护位置的运行控制和事件种子：`common/RunControl.h`、`common/StepEvent.h`，以及核心库/测试的 CMake 入口和构建忽略规则。
-- 共享模型只有这一套，统一使用 `mazelab` 命名空间；没有测试模型替代生产模型，也没有另一份坐标或机制规则。A/C 可以在原文件上扩展并更新本文。
-- 没有实现 A 的生成服务、布局服务、JSON IO，也没有实现 C 的 GUI。`GenerationTypes.h` 只定义实验适配当前需要的生成类型，其余 A 类型仍由 A 补全。
+A 维护 `common/Types`、`Maze`、`MazeIO` 与 `generation/*`；B 维护 `search/*` 与 `lab/*`；共享的 StepEvent/RunControl 由 C 后续接入。新增 `app/MazeWorkflow` 是不依赖界面的 A/B 编排，可被 C 的工作线程直接调用。
 
-## 共享模型与结构
+所有模块统一使用 `mazelab` 命名空间，只有一份 Maze、Position、MinHeap 和机制转移。生成不反向依赖搜索；跨模块依赖在工作流层组织。MazeCore 包含模型、生成和搜索；MazeLabServices 包含实验和工作流。
 
-`Position{row,col}`，墙位 Up=1/Right=2/Down=4/Left=8；固定方向 Up、Right、Down、Left。`Maze(rows,cols)` 默认全墙，起点 `(0,0)`、终点右下角，尺寸限制 1..60。
+## 共享模型与结果
 
-`cell(Position)` 返回只读 `Cell`（walls、optional special）；修改通道用 `openPassage`，测试/文件适配设置墙位用 `setWalls`，特殊格用 `setSpecial`。特殊格不能重复，后续可由 A 增加安全删除/替换接口并同步维护传送门索引。每个迷宫拥有自己的单元格和传送门索引，求解期间均只读，没有惰性写缓存。
+`Position{row,col}`，墙位 Up=1/Right=2/Down=4/Left=8。方向顺序 Up、Right、Down、Left。Maze 尺寸 1..60，允许起终点重合，Cell 只读；使用 `openPassage/setWalls/setSpecial/removeSpecial` 修改模型。传送门索引随增删维护，求解时只读。
 
-`Maze::validateStructure()` 检查墙壁、边界、坐标和机制 ID/配对，不要求通道连通或无环；`validateBase()` 另检查 Perfect Maze。后续 MazeIO 应构造同一模型并调用结构检查。断路/带环的合法测试图可以进入搜索。
+`validateStructure` 检查边界、双向墙、起终点和机制配对，允许有环、断路；`validateBase` 额外检查 Perfect Maze。`MazeIO` 提供文件路径与字符串 parse/serialize 入口，Qt 环境另有 QString 重载。无效文件明确报错，不静默修复。
 
-共享 `MinHeap<T,Less>`：`less(a,b)` 为 true 表示 a 先出堆；`push(T)`、返回 optional 的 `pop()`、返回只读指针的 `top()`、`size/empty/capacity`。空堆安全返回。`HeapChange<T>` 按值提供 Push/Swap/Pop 以及交换前条目与下标；回调不能重新进入或修改该堆。Pop 先把堆顶交换到末尾再删除，事件可以逐项重放。
+生成返回 `GenerateResult`：status、可选 Maze、actualConfig、metrics、message；另有 selectedCandidateIndex、candidateCount、selectionElapsedNs、totalElapsedNs、traceTruncated。metrics.elapsedNs 是核心生成时间；候选筛选、形态报告、结构复核不混入该值。Effect 的实际边权种子在 actualConfig.seed 和 maze.seed 中记录；记录原始请求配置才能复现难度选样。
 
-## B 的调用入口
+SearchState 的比较和哈希包含位置、keysMask、switchesMask。Move.from 是完整前态，entered 是实际相邻入口，after 是完整结算后态。成功路径包含初态、全部动作及有序坐标；传送坐标含入口与落点，操作仍计一步。PathUtils 逐动作重放验证机制、状态、总代价和终点。
+
+## 推荐的完整调用
 
 ```cpp
+#include "app/MazeWorkflow.h"
 #include "search/SearchService.h"
 using namespace mazelab;
-Maze maze(1,2);
-maze.openPassage({0,0},{0,1});
-RunControl control;
-SolveConfig config;
-config.algorithm=SolveAlgorithm::AStar;
-auto result=SearchService::solve(maze,config,control);
+WorkflowConfig config;
+config.generation.difficulty=Difficulty::Custom;
+config.mechanics.enabled=true;
+RunControl generationRun;
+auto generated=MazeWorkflow::generate(config,generationRun);
+if(generated.status==GenerationStatus::Success) {
+    SolveConfig solve;
+    solve.algorithm=SolveAlgorithm::AStar;
+    RunControl searchRun;
+    auto path=SearchService::solve(*generated.maze,solve,searchRun);
+}
 ```
 
-五个枚举固定为 BfsIterative/BfsRecursive/DfsIterative/DfsRecursive/AStar。BFS 和 DFS 类实现 `IMazeSolver`，并公开两种版本的独立入口；AStarSolver 实现同一接口。
+工作流只生成一次基础墙图，之后使用 `selectedSeed + attempt*0x85EBCA6Bu`（uint32 溢出）布置机制，attempt=0..19。每次布局后由 B 的无追踪 BFS 检查可解性；只有 NoPath 会重试。InvalidInput/Cancelled/ResourceLimit/InternalError 立即返回，20 次确认为 NoPath 才返回 LayoutUnsolvable。结果保留基础生成结果、实际布局种子、尝试次数和验证状态，失败不提供最终地图。
 
-`SearchState` 包含 pos、keysMask、switchesMask，比较和哈希均包含三项；键/开关掩码只允许低四位。`Move.from` 是完整前态，`entered` 是实际进入格，`after` 是结算后的完整状态，另有 cost 和 teleported。
+禁用机制时保留基础地图，并做一次 B 可解性验证。工作流共享一次 RunControl 的取消与总超时；独立求解用新 RunControl，避免把已经耗去的工作流时间算到新搜索中。
 
-`SearchService::solve`、`validateSolvable`、`hint` 与方案逻辑签名一致，均返回拥有自身数据的结果。`StateTransition::initialState/tryMove/neighbors/isGoal` 供游戏与搜索共用。手动移动时只采纳成功返回的 Move，然后累加 1 步及 move.cost。不要另外修改迷宫上的钥匙或开关。
+## 本次统一的 A 接口
 
-成功结果含完整状态链、动作与坐标。传送时坐标含入口和落点，steps 仍只增加 1。`PathUtils::validate` 逐动作重放并检查所有状态、总代价、坐标与终点；允许从配置指定的玩家状态求解。失败结果不包含最终路径。`ValidationResult` 与 `HintResult` 都保留明确状态码，提示在已到终点时为 Success 且无 Move。
+- `MechanicsConfig` 新增 `enabled=false`；默认数量 keyDoorPairs=1、switchGatePairs=1、portalPairs=1、traps=2、trapPenalty=4。**显式设置 enabled=true 才布局。** 启用后数量为 0 表示不放该类，不能自动减少数量。
+- 特殊布局只返回结构/参数错误或成功，完整状态无解由工作流判断，避免把格子不足误当作 NoPath。
+- `IMazeGenerator/KruskalGenerator/PrimGenerator` 暴露 `(config,control,StepSink)` 调用；保留 EventEmitter 内部重载供原模块测试。内部事件方法使用 record，避免与 Qt 的 emit 宏冲突。
+- UF findCount 包含 unite 内部的两次实际查根，FindStart 也是实际事件；统计含义与真实操作一致。
+- SharedWeights 使用同一份唯一边权和稳定边 ID；Effect 使用计划约定的两组 XOR 种子。比较默认 Custom，actualConfig 中分别记录实际种子。
 
-## 运行控制与事件
+## B 的服务与实验
 
-`RunControl` 默认产生进程内唯一 taskId；C 可覆盖它。取消使用共享 `atomic_bool`，调用 `control.cancel()`。started 在新对象创建时初始化；新任务应使用新对象，不要清除一个仍在运行任务的取消标记。搜索的超时包含输入检查的等待时间，核心 elapsedNs 不包含结构检查与路径复核。
+SearchService::solve/validateSolvable/hint 与方案签名一致。游戏移动直接调用 StateTransition::tryMove；不要在 GUI 重新判断门、开关或传送，也不要修改 Maze 上已经取得的钥匙。
 
-默认限制：扩展状态 200000、递归深度 512、5000ms、1000000 普通事件。递归另有 512 层原生栈安全上限，即使调用方设置更大值也明确返回 ResourceLimit，不悄悄切换算法。迭代版不受递归上限影响。目标命中本身不算一次扩展。
+BenchmarkRunner 的 Generation 任务现在默认调用真实 GenerationService，调用方不再必须提供适配器。generationAdapter 仅作为可选覆盖入口，主要用于异常/调度测试。生成实验强制 Custom/SharedWeights，相同尺寸、种子、起终点；搜索实验固定同一快照和初态。每次测量使用独立 RunControl 起点并共享批次取消标记，关闭事件回调，保留失败行。
 
-事件使用 `StepKind + std::variant`，载荷只有值和稳定 ID，不引用容器内部地址。stateId 由有效完整状态编码，堆条目另有 insertionSequence。任务内序号从 0 递增。RunStarted/RunFinished 是生命周期事件，不占普通事件配额；因此事件总数最多为 maxTraceEvents+2。超额仅设置 metrics.traceTruncated，不改变搜索结果。
+`exportCsv(result,filesystem::path)` 可独立运行；找到 Qt Core 时另有 QString 重载。未知或不适用的数值留空，CSV 为 UTF-8，summary 排除失败行；metadata 记录环境、配置和输入 SHA-256。
 
-队列、栈、堆事件对应真实操作。DFS 成功返回也逐层出栈；Backtrack 专门标识未找到目标的返回。机制事件表示搜索采用的一条父转移，不是直接驱动 Game Mode 修改迷宫；Game Mode 应使用 Move。本次事件/控制是 C 的接口种子，C 应保留这些字段语义再扩展生成或播放字段。
+## 事件、限制与 C 接入
 
-## 实验服务
+StepEvent 使用 enum+variant、值载荷和稳定 ID，不引用内部容器地址。搜索和单生成任务的序号从 0 递增；生成比较将两种算法的事件重新编号，保持同一比较任务内递增，并保留 algorithm 区分左右面板。
 
-`BenchmarkConfig` 定义任务类型、地图/生成配置列表、算法、预热/测量次数、单次 RunLimits。搜索的各次调用共享同一用例快照和初态，计时无 StepSink。批次只共享取消标记，各次测量使用新的计时起点和相同限制，避免把整个批次的时长当作单次超时。
+默认限制：扩展/候选处理数 200000、递归深度 512、超时 5000ms、普通事件 1000000。RunStarted/RunFinished 不占普通事件配额；比较的每种算法分别应用该配额。追踪截断不导致搜索或生成失败；无 sink 时不录制、不置截断标记。RunControl 默认产生进程内唯一 taskId，取消标记为共享 atomic_bool。
 
-`BenchmarkRunner::run` 返回原始 samples、分组 summaries、输入摘要及实际配置。progress 同时报告预热与测量进度，warmup 字段区分二者；预热不保存到 raw。完成批次的 status=Success 表示调度完成，不能推断所有行可达，逐行状态与 successCount/failureCount 才是求解结果。
+C 后续可在工作线程调用 MazeWorkflow，收到 Success 后将拥有数据的结果交到界面线程；取消后等待任务退出。不同 UI 任务分别创建 RunControl，避免旧结果污染新界面。绘制、游戏控制、播放器和打包仍属于 C，当前没有 MazeLab GUI 应用目标。
 
-生成实验必须由 A 注入真实服务，未提供时返回 InvalidInput，不生成虚构结果：
+## 构建与验证范围
 
-```cpp
-config.taskType=BenchmarkTask::Generation;
-config.generationAdapter=[](const GenerateConfig& c,RunControl& r,StepSink sink) {
-    return GenerationService::generateBase(c,r,std::move(sink));
-};
-```
+当前七个 CTest 目标：test_union_find、test_min_heap、test_generation、test_search、test_mechanics、test_benchmark、test_integration。测试 fixture 在构建时由 Python 转为 C++ 数据；生产 JSON 由真实 MazeIO 读取。
 
-适配输入强制 Custom/SharedWeights，不改变固定尺寸、起终点与种子；sink 为空。默认尺寸 10/20/30，种子 42..46。A 的服务返回真实核心耗时和指标，成功迷宫会检查 Perfect Maze。测试内的适配器仅验证调度合同，不是 Kruskal/Prim 验收证据。
-
-导出提供 `std::filesystem::path` 入口，在找到 Qt6 Core 时还编译方案要求的 `QString` 重载。`ExportResult` 含 success、errorCode、message、paths。Qt 不可用时仍能独立验证 B 的全部标准 C++ 功能。
-
-## 给 C 的构建接入
-
-当前目标是 MazeCore、MazeLabServices、test_search、test_mechanics、test_benchmark 和 mazelab_benchmark。尚无 MazeLab GUI 应用目标。C 应把应用、其他成员源文件和测试添加进同一工程。
-
-有 Qt6 Core/Test 时三个测试用 Qt Test 包装运行；没有 Qt 时执行相同测试函数并由 CTest 判定退出码。本机只验证了后者，Qt 适配分支尚未实机验证。测试配置需要 Python 3，将已提交的 JSON fixtures 转为构建目录内的 C++ 数据；这不是 A 的生产 MazeIO，待 A 到位后可替换测试载入适配。
+有 Qt Core/Test 时可编译 QString 适配与 Qt Test 包装；本机未安装 Qt 开发套件，实际验证的是标准 C++ 独立模式。不要把核心测试通过描述成 GUI、Qt 部署或全项目最终验收通过。

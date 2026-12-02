@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 namespace mazelab {
-// Data-only dependency seed; real generation services remain A's responsibility.
+// Shared A/B generation contract.
 enum class GenerateAlgorithm { Kruskal, Prim };
 enum class Difficulty { Easy, Normal, Hard, Custom };
 enum class ComparisonMode { Effect, SharedWeights };
@@ -18,7 +18,9 @@ enum class GenerationStatus {
     InternalError
 };
 inline const char* toString(GenerateAlgorithm a) {
-    return a == GenerateAlgorithm::Kruskal ? "Kruskal" : "Prim";
+    return a == GenerateAlgorithm::Kruskal ? "Kruskal"
+           : a == GenerateAlgorithm::Prim  ? "Prim"
+                                           : "Unknown";
 }
 inline const char* toString(GenerationStatus s) {
     switch (s) {
@@ -59,17 +61,22 @@ struct GenerateResult {
     GenerateConfig actualConfig;
     GenerationMetrics metrics;
     std::string message;
+    std::size_t selectedCandidateIndex = 0, candidateCount = 1;
+    std::int64_t selectionElapsedNs = 0, totalElapsedNs = 0;
+    bool traceTruncated = false;
 };
 
 // 特殊机制布局配置：数量按“机制对”计，ID 由布局器按 0..3 分配。
 struct MechanicsConfig {
-    int keyDoorPairs = 0;
-    int portalPairs = 0;
-    int traps = 0;
-    int switchGatePairs = 0;
+    bool enabled = false;
+    int keyDoorPairs = 1;
+    int portalPairs = 1;
+    int traps = 2;
+    int switchGatePairs = 1;
     int trapPenalty = 4;
     bool empty() const {
-        return keyDoorPairs == 0 && portalPairs == 0 && traps == 0 && switchGatePairs == 0;
+        return !enabled ||
+               (keyDoorPairs == 0 && portalPairs == 0 && traps == 0 && switchGatePairs == 0);
     }
 };
 

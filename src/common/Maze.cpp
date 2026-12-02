@@ -78,9 +78,9 @@ bool Maze::removeSpecial(Position p) {
     if (!target.special)
         return false;
     if (target.special->kind == SpecialKind::Portal) {
-        const int id = target.special->id;
-        if (id >= 0 && id < 4) {
-            auto& entries = portalIndex_[static_cast<std::size_t>(id)];
+        const int portalId = target.special->id;
+        if (portalId >= 0 && portalId < 4) {
+            auto& entries = portalIndex_[static_cast<std::size_t>(portalId)];
             entries.erase(std::remove(entries.begin(), entries.end(), p), entries.end());
         }
     }

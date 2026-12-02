@@ -1,0 +1,14 @@
+{
+  "compiler": "MSVC 193833145",
+  "buildMode": "Release",
+  "qtVersion": "unavailable (headless build)",
+  "operatingSystem": "Windows 10.0.26300",
+  "cpu": "unknown",
+  "ram": "unknown",
+  "timestampUtc": "2026-12-02T06:50:46Z",
+  "status": "Success",
+  "config": {"taskType":"Generation","warmupRuns":1,"measuredRuns":10,"limits":{"maxExpandedStates":200000,"maxRecursionDepth":512,"timeoutMs":5000,"maxTraceEvents":1000000},"searchAlgorithms":["BfsIterative","BfsRecursive","DfsIterative","DfsRecursive","AStar"],"generationAlgorithms":["Kruskal","Prim"],"generationSizes":[10,20,30],"generationSeeds":[42,43,44,45,46],"searchCases":[],"generationCases":[{"rows":10,"cols":10,"seed":42,"start":[0,0],"goal":[9,9],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":10,"cols":10,"seed":43,"start":[0,0],"goal":[9,9],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":10,"cols":10,"seed":44,"start":[0,0],"goal":[9,9],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":10,"cols":10,"seed":45,"start":[0,0],"goal":[9,9],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":10,"cols":10,"seed":46,"start":[0,0],"goal":[9,9],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":20,"cols":20,"seed":42,"start":[0,0],"goal":[19,19],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":20,"cols":20,"seed":43,"start":[0,0],"goal":[19,19],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":20,"cols":20,"seed":44,"start":[0,0],"goal":[19,19],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":20,"cols":20,"seed":45,"start":[0,0],"goal":[19,19],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":20,"cols":20,"seed":46,"start":[0,0],"goal":[19,19],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":30,"cols":30,"seed":42,"start":[0,0],"goal":[29,29],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":30,"cols":30,"seed":43,"start":[0,0],"goal":[29,29],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":30,"cols":30,"seed":44,"start":[0,0],"goal":[29,29],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":30,"cols":30,"seed":45,"start":[0,0],"goal":[29,29],"comparisonMode":"SharedWeights","difficulty":"Custom"},{"rows":30,"cols":30,"seed":46,"start":[0,0],"goal":[29,29],"comparisonMode":"SharedWeights","difficulty":"Custom"}]},
+  "inputs": [],
+  "hashEncoding": "SHA-256; source bytes for files, compact schema-v1 row-major JSON for mazeHash",
+  "timingScope": "algorithm initialization through path reconstruction; validation and file/GUI/trace work excluded"
+}

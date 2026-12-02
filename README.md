@@ -1,21 +1,24 @@
-# 当前可运行内容：B 的搜索与实验模块
+# 当前可运行内容：A/B 核心整合
 
-B 模块已经实现五个独立搜索选项、共享特殊机制、路径验证、运行控制、真实步骤事件及性能实验。A/C 尚未交付的公共代码补入了最小依赖种子，范围见 [接口接入说明](docs/interface_contract.md)。完整 GUI 尚未实现。
+A 的生成、特殊布局、JSON 读写已与 B 的五种搜索、路径验证、提示和性能实验接通。统一入口 `MazeWorkflow` 负责“生成→布局→可解性检查”，完整 GUI 仍由 C 接入。
 
 ```powershell
-.\tools\build_b.ps1 -Configuration Release
-.\build\Release\mazelab_benchmark.exe .\docs\experiments\B_release
-python .\tools\verify_benchmark.py
+.\tools\build_b.ps1 -Configuration Release -BuildDirectory .\build-integration
+.\build-integration\Release\mazelab_benchmark.exe .\docs\experiments\AB_release all
+python .\tools\verify_benchmark.py .\docs\experiments\AB_release
 ```
 
-脚本使用 PATH 或自动发现的 Visual Studio CMake；需要 C++17 编译器和 Python 3。找到 Qt6 Core/Test 时启用 Qt 适配与 Qt Test；本机已验证的是无需 Qt 的独立模式。通用命令：`cmake -S . -B build -DBUILD_TESTING=ON`、`cmake --build build --config Release`、`ctest --test-dir build -C Release --output-on-failure`。
+`build_b.ps1` 沿用原脚本名，现会构建 A/B 全部七个测试目标；它自动发现 PATH 或 Visual Studio 内的 CMake，需要 C++17 编译器和 Python 3。通用构建入口也支持 `cmake -S . -B build -DBUILD_TESTING=ON`、`cmake --build build --config Release`、`ctest --test-dir build -C Release --output-on-failure`。
 
-- [B 搜索设计](docs/search_design.md)
-- [真实测试记录](docs/test_records_B.md)
-- [实验分析与数据](docs/performance_analysis.md)
-- [A/C 接入合同](docs/interface_contract.md)
+找到 Qt6 Core/Test 时编译 Qt 适配和 Qt Test 包装；本机已验证的是无需 Qt 的标准 C++ 模式。实验工具支持 search（原 B 基线）、generation（真实生成）、all（联合输入与两类实验）三种模式。默认不传模式仍运行原 B 搜索基线。
 
-以下保留原始项目方案，描述的是完整团队目标，不能将其中的计划项目当作当前已经实现。
+- [A/B 联合报告与复现](docs/AB_integration_report.md)
+- [当前接口合同](docs/interface_contract.md)
+- [A 生成设计](docs/generation_design.md) / [B 搜索设计](docs/search_design.md)
+- [A 实测记录](docs/test_records_A.md) / [B 测试记录](docs/test_records_B.md)
+- [历史 B 性能分析](docs/performance_analysis.md)
+
+以下保留原始项目方案；其中的 GUI、演示和打包项目仍是团队目标，不能视作当前全部实现。
 
 ---
 
