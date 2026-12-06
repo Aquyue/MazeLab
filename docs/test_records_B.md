@@ -1,5 +1,7 @@
 # B 模块实际测试记录
 
+2026-12-02 更新：A/B 已在本地 dev 接通，B 的三个原测试和新增 test_integration 全部通过；生成实验默认调用真实 GenerationService。最新状态与 1250+300 条联合数据见 [联合报告](AB_integration_report.md)。以下保留 12 月 1 日独立 B 模块的原始记录。
+
 日期：2026-12-01。源码分支：feature/search-lab。本记录只覆盖已执行的 B 模块测试。
 
 ## 环境
