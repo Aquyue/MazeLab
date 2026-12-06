@@ -36,6 +36,43 @@ void suite() {
         CHECK(again && again->after.keysMask == 1);
         CHECK(v.totalCost == 5);
     });
+    check("key pickup sets inventory, unlocks matching door, invalid move preserves state", [] {
+        auto f = mechanicsFixtures().front();
+        SearchState state{{0, 0}, 0, 0};
+        CHECK(!StateTransition::tryMove(f.maze, state, Direction::Up));
+        CHECK(state.keysMask == 0);
+        auto first = StateTransition::tryMove(f.maze, state, Direction::Right);
+        CHECK(first && first->after.keysMask == 0u);
+        CHECK(!StateTransition::tryMove(f.maze, first->after, Direction::Right));
+        state = first->after;
+        auto pickup = StateTransition::tryMove(f.maze, state, Direction::Down);
+        CHECK(pickup && pickup->after.keysMask == 1u);
+        state = pickup->after;
+        auto back = StateTransition::tryMove(f.maze, state, Direction::Up);
+        CHECK(back && back->after.keysMask == 1u);
+        state = back->after;
+        auto throughDoor = StateTransition::tryMove(f.maze, state, Direction::Right);
+        CHECK(throughDoor);
+        CHECK(throughDoor->after.keysMask == 1u);
+        auto restarted = StateTransition::initialState(f.maze);
+        CHECK(restarted.keysMask == 0u);
+        auto restartStep = StateTransition::tryMove(f.maze, restarted, Direction::Right);
+        CHECK(restartStep && restartStep->after.keysMask == 0u);
+        CHECK(!StateTransition::tryMove(f.maze, restartStep->after, Direction::Right));
+        auto restartKey = StateTransition::tryMove(f.maze, restartStep->after, Direction::Down);
+        CHECK(restartKey && restartKey->after.keysMask == 1u);
+    });
+    check("key ID 0 sets bit 0 and represents one collected key", [] {
+        auto f = mechanicsFixtures().front();
+        SearchState state{{0, 0}, 0, 0};
+        auto first = StateTransition::tryMove(f.maze, state, Direction::Right);
+        auto pickup = StateTransition::tryMove(f.maze, first->after, Direction::Down);
+        CHECK(pickup && pickup->after.keysMask == 1u);
+        unsigned count = 0;
+        for (std::uint32_t bits = pickup->after.keysMask; bits; bits >>= 1)
+            count += bits & 1u;
+        CHECK(count == 1u);
+    });
     check("switch toggles only on entry; gate condition applies to entry", [] {
         auto f = mechanicsFixtures()[1];
         SearchState s{{0, 1}, 0, 0};

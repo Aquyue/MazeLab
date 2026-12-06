@@ -79,10 +79,8 @@ int main(int argc, char** argv) {
 
         test::check("生成：同种子同算法结果完全复现", [] {
             RunControl a, b;
-            const auto first =
-                GenerationService::generateBase(configFor(10, 10, 777U), a);
-            const auto second =
-                GenerationService::generateBase(configFor(10, 10, 777U), b);
+            const auto first = GenerationService::generateBase(configFor(10, 10, 777U), a);
+            const auto second = GenerationService::generateBase(configFor(10, 10, 777U), b);
             CHECK(first.status == GenerationStatus::Success);
             CHECK(second.status == GenerationStatus::Success);
             CHECK(sameWalls(*first.maze, *second.maze));
@@ -133,8 +131,7 @@ int main(int argc, char** argv) {
 
         test::check("JSON：序列化后载入得到等价模型", [] {
             RunControl control;
-            const auto result =
-                GenerationService::generateBase(configFor(10, 10, 42U), control);
+            const auto result = GenerationService::generateBase(configFor(10, 10, 42U), control);
             CHECK(result.status == GenerationStatus::Success);
             const std::string text = MazeIO::serialize(*result.maze);
             const LoadResult loaded = MazeIO::parse(text, "roundtrip");
@@ -151,9 +148,9 @@ int main(int argc, char** argv) {
 
         test::check("JSON：带机制的迷宫往返后特殊元素不变", [] {
             RunControl control;
-            const auto base =
-                GenerationService::generateBase(configFor(10, 10, 11U), control);
+            const auto base = GenerationService::generateBase(configFor(10, 10, 11U), control);
             MechanicsConfig mechanics;
+            mechanics.enabled = true;
             mechanics.keyDoorPairs = 1;
             mechanics.portalPairs = 1;
             mechanics.traps = 1;
@@ -213,10 +210,10 @@ int main(int argc, char** argv) {
 
         test::check("布局：钥匙/门、传送门、陷阱、开关各就位且结构合法", [] {
             RunControl control;
-            const auto base =
-                GenerationService::generateBase(configFor(10, 10, 21U), control);
+            const auto base = GenerationService::generateBase(configFor(10, 10, 21U), control);
             CHECK(base.status == GenerationStatus::Success);
             MechanicsConfig mechanics;
+            mechanics.enabled = true;
             mechanics.keyDoorPairs = 1;
             mechanics.portalPairs = 1;
             mechanics.traps = 1;
@@ -234,21 +231,23 @@ int main(int argc, char** argv) {
 
         test::check("布局：数量超出限制或格子不够返回明确错误", [] {
             RunControl control;
-            const auto base =
-                GenerationService::generateBase(configFor(10, 10, 21U), control);
+            const auto base = GenerationService::generateBase(configFor(10, 10, 21U), control);
             CHECK(base.status == GenerationStatus::Success);
 
             MechanicsConfig tooManyIds;
+            tooManyIds.enabled = true;
             tooManyIds.keyDoorPairs = 5;
             const LayoutResult ids = SpecialLayout::place(*base.maze, tooManyIds, 1U);
             CHECK(ids.status == GenerationStatus::InvalidInput);
 
             MechanicsConfig negative;
+            negative.enabled = true;
             negative.traps = -1;
             CHECK(SpecialLayout::place(*base.maze, negative, 1U).status ==
                   GenerationStatus::InvalidInput);
 
             MechanicsConfig crowded;
+            crowded.enabled = true;
             crowded.keyDoorPairs = 4;
             crowded.switchGatePairs = 4;
             crowded.portalPairs = 4;
@@ -258,7 +257,7 @@ int main(int argc, char** argv) {
             CHECK(!small.message.empty());
         });
 
-        test::check("参数：非法尺寸、起点越界、起终点重合都返回 InvalidInput", [] {
+        test::check("参数：非法尺寸/越界报错，起终点重合合法", [] {
             RunControl control;
 
             GenerateConfig zeroRows = configFor(0, 5, 1U);
@@ -277,7 +276,7 @@ int main(int argc, char** argv) {
             GenerateConfig same = configFor(5, 5, 1U);
             same.goal = Position{0, 0};
             CHECK(GenerationService::generateBase(same, control).status ==
-                  GenerationStatus::InvalidInput);
+                  GenerationStatus::Success);
         });
 
         test::check("取消：预先取消的任务返回 Cancelled 且不产出迷宫", [] {

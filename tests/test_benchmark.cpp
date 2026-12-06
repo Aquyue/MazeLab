@@ -243,7 +243,8 @@ void suite() {
         c.generationSizes = {2};
         c.generationSeeds = {42};
         RunControl r;
-        CHECK(BenchmarkRunner::run(c, r).status == SearchStatus::InvalidInput);
+        CHECK(BenchmarkRunner::run(c, r).status == SearchStatus::Success);
+        r = RunControl{};
         std::vector<GenerateConfig> received;
         // Contract-test adapter only; this is deliberately not a claimed Kruskal/Prim
         // implementation.
