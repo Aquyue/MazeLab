@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/fonts">
+    <file alias="PixelifySans-VariableFont_wght.ttf">PixelifySans-VariableFont_wght.ttf</file>
+  </qresource>
+</RCC>
