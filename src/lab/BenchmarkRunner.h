@@ -34,6 +34,7 @@ struct BenchmarkConfig {
     std::vector<std::uint32_t> generationSeeds{42, 43, 44, 45, 46};
     int warmupRuns = 1, measuredRuns = 10;
     RunLimits limits;
+    // Optional override for controlled tests; empty uses the real GenerationService.
     GenerationBenchmarkAdapter generationAdapter;
 };
 struct BenchmarkSample {

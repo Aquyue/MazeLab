@@ -1,4 +1,5 @@
 #include "lab/BenchmarkRunner.h"
+#include "generation/GenerationService.h"
 #include "lab/ExportUtils.h"
 #include "search/PathUtils.h"
 #include "search/SearchService.h"
@@ -318,8 +319,10 @@ BenchmarkResult BenchmarkRunner::run(const BenchmarkConfig& config, RunControl& 
             }
         } else {
             if (!c.generationAdapter)
-                return invalid(
-                    "A's GenerationService adapter is required for generation benchmarks");
+                c.generationAdapter = [](const GenerateConfig& input, RunControl& run,
+                                         StepSink sink) {
+                    return GenerationService::generateBase(input, run, std::move(sink));
+                };
             if (c.generationAlgorithms.empty())
                 return invalid("generation algorithms required");
             std::set<GenerateAlgorithm> seen;

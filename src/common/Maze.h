@@ -3,7 +3,7 @@
 #include <vector>
 
 namespace mazelab {
-// Minimal shared model seed. Ownership remains A; see docs/interface_contract.md.
+// Shared A/B model. A owns model changes; see docs/interface_contract.md.
 class Maze {
   public:
     explicit Maze(int rows = 20, int cols = 20);
