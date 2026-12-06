@@ -6,7 +6,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 include(CTest)
 option(MAZELAB_ENABLE_QT "Enable Qt Core adapters and Qt Test runners when Qt 6 is installed" ON)
 if(MAZELAB_ENABLE_QT)
-    find_package(Qt6 QUIET COMPONENTS Core Test)
+    find_package(Qt6 QUIET COMPONENTS Core Gui Widgets Test)
 endif()
 add_library(MazeCore
     src/common/Maze.cpp src/common/MazeIO.cpp
@@ -14,7 +14,7 @@ add_library(MazeCore
     src/generation/PrimGenerator.cpp src/generation/GenerationService.cpp
     src/generation/SpecialLayout.cpp
     src/search/StateTransition.cpp src/search/PathUtils.cpp
-    src/search/BfsSolver.cpp src/search/DfsSolver.cpp src/search/AStarSolver.cpp src/search/SearchService.cpp)
+    src/search/BfsSolver.cpp src/search/DfsSolver.cpp src/search/AStarSolver.cpp src/search/SearchService.cpp )
 target_include_directories(MazeCore PUBLIC src)
 if(TARGET Qt6::Core)
     target_compile_definitions(MazeCore PUBLIC MAZELAB_WITH_QT)
@@ -25,7 +25,7 @@ if(MSVC)
 else()
     target_compile_options(MazeCore PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-add_library(MazeLabServices src/lab/BenchmarkRunner.cpp)
+add_library(MazeLabServices src/lab/BenchmarkRunner.cpp src/app/MazeWorkflow.cpp )
 target_link_libraries(MazeLabServices PUBLIC MazeCore)
 if(MSVC)
     target_compile_options(MazeLabServices PRIVATE /W4 /permissive-)
@@ -37,7 +37,51 @@ if(TARGET Qt6::Core)
     target_compile_definitions(MazeLabServices PUBLIC MAZELAB_WITH_QT)
     target_link_libraries(MazeLabServices PUBLIC Qt6::Core)
 else()
-    message(STATUS "Qt 6 Core/Test not found: building standalone B core and CTest suites")
+    message(STATUS "Qt 6 Core/Test not found: building standalone A/B core and CTest suites")
+endif()
+
+if(TARGET Qt6::Widgets)
+    add_executable(MazeLab
+        src/gui/main.cpp
+        src/gui/MainWindow.cpp
+        src/gui/MainWindow.h
+        src/gui/GameTheme.cpp
+        src/gui/GameTheme.h
+        src/gui/MazeView.cpp
+        src/gui/MazeView.h
+        src/gui/PlaybackController.cpp
+        src/gui/PlaybackController.h
+        src/app/GameController.cpp
+        src/app/GameController.h
+        src/gui/mainwindow.ui
+        assets/fonts/fonts.qrc
+        src/gui/GenerationComparePanel.cpp
+        src/gui/GenerationComparePanel.h
+        src/gui/GenerationComparePanel.ui
+     )
+
+    qt6_add_resources(MazeLab "pixel_dungeon" PREFIX "/pixel_dungeon"
+        BASE "${CMAKE_CURRENT_SOURCE_DIR}/assets/pixel_dungeon"
+        FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/pixel_dungeon/walls_floor.png")
+
+    set_target_properties(MazeLab PROPERTIES
+    AUTOMOC ON
+    AUTOUIC ON
+    AUTORCC ON
+    AUTOUIC_SEARCH_PATHS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/gui"
+)
+
+    target_include_directories(MazeLab PRIVATE src)
+    target_link_libraries(MazeLab PRIVATE MazeLabServices Qt6::Gui Qt6::Widgets)
+    target_compile_definitions(MazeLab PRIVATE MAZELAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    if(MSVC)
+        target_compile_options(MazeLab PRIVATE /utf-8 /W4 /permissive-)
+    else()
+        target_compile_options(MazeLab PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+else()
+    message(STATUS "Qt 6 Widgets not found: MazeLab GUI target is unavailable")
 endif()
 
 if(BUILD_TESTING)
@@ -51,11 +95,12 @@ if(BUILD_TESTING)
         DEPENDS tests/generate_fixture_header.py tests/fixtures/search_cases.maze.json tests/fixtures/mechanics_cases.maze.json
         VERBATIM)
     add_custom_target(MazeLabFixtures DEPENDS "${FIXTURE_HEADER}")
-    foreach(suite IN ITEMS search mechanics benchmark union_find min_heap generation)
-        add_executable(test_${suite} tests/test_${suite}.cpp tests/TestSupport.h)
+    foreach(suite IN ITEMS search mechanics benchmark union_find min_heap generation integration)
+        add_executable(test_${suite} tests/test_${suite}.cpp tests/TestSupport.h )
         add_dependencies(test_${suite} MazeLabFixtures)
         target_include_directories(test_${suite} PRIVATE tests "${CMAKE_CURRENT_BINARY_DIR}/generated")
         target_link_libraries(test_${suite} PRIVATE MazeLabServices)
+        target_compile_definitions(test_${suite} PRIVATE MAZELAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         if(TARGET Qt6::Test)
             set_target_properties(test_${suite} PROPERTIES AUTOMOC ON)
             target_compile_definitions(test_${suite} PRIVATE MAZELAB_WITH_QT_TEST)
@@ -63,7 +108,7 @@ if(BUILD_TESTING)
         endif()
         add_test(NAME test_${suite} COMMAND test_${suite})
     endforeach()
-    add_executable(mazelab_benchmark tools/run_benchmark.cpp)
+    add_executable(mazelab_benchmark tools/run_benchmark.cpp )
     add_dependencies(mazelab_benchmark MazeLabFixtures)
     target_include_directories(mazelab_benchmark PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(mazelab_benchmark PRIVATE MazeLabServices)
