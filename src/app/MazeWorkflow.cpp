@@ -21,9 +21,14 @@ GenerationStatus generationStatus(SearchStatus status) {
 } // namespace
 WorkflowResult MazeWorkflow::generate(const WorkflowConfig& config, RunControl& control,
                                       StepSink sink) {
+    return finishBase(GenerationService::generateBase(config.generation, control, std::move(sink)),
+                      config.mechanics, control);
+}
+WorkflowResult MazeWorkflow::finishBase(GenerateResult generated, const MechanicsConfig& mechanics,
+                                        RunControl& control) {
     WorkflowResult result;
     try {
-        result.base = GenerationService::generateBase(config.generation, control, std::move(sink));
+        result.base = std::move(generated);
         result.status = result.base.status;
         result.message = result.base.message;
         if (result.status != GenerationStatus::Success)
@@ -34,8 +39,16 @@ WorkflowResult MazeWorkflow::generate(const WorkflowConfig& config, RunControl& 
             return result;
         }
         const auto& base = *result.base.maze;
+        const auto structure = base.validateBase();
+        if (!structure || !base.specials().empty()) {
+            result.status = GenerationStatus::InvalidInput;
+            result.message = "Expected a valid base maze without special elements";
+            return result;
+        }
         // Every retry starts with the same unmodified base walls.
-        const std::size_t attempts = config.mechanics.enabled ? 20 : 1;
+        const std::size_t attempts = mechanics.enabled ? 20 : 1;
+        std::size_t constructionFailures = 0, noPathFailures = 0;
+        std::string lastFailure;
         for (std::size_t attempt = 0; attempt < attempts; ++attempt) {
             if (control.cancelled()) {
                 result.status = GenerationStatus::Cancelled;
@@ -50,10 +63,15 @@ WorkflowResult MazeWorkflow::generate(const WorkflowConfig& config, RunControl& 
             auto seed =
                 result.base.actualConfig.seed + static_cast<std::uint32_t>(attempt) * 0x85EBCA6Bu;
             std::optional<Maze> candidate;
-            if (config.mechanics.enabled) {
+            if (mechanics.enabled) {
                 ++result.layoutAttempts;
                 result.layoutSeed = seed;
-                auto layout = SpecialLayout::place(base, config.mechanics, seed);
+                auto layout = SpecialLayout::place(base, mechanics, seed, &control);
+                if (layout.status == GenerationStatus::LayoutUnsolvable) {
+                    ++constructionFailures;
+                    lastFailure = layout.message;
+                    continue;
+                }
                 if (layout.status != GenerationStatus::Success) {
                     result.status = layout.status;
                     result.message = layout.message;
@@ -80,14 +98,21 @@ WorkflowResult MazeWorkflow::generate(const WorkflowConfig& config, RunControl& 
                 result.message = valid.message;
                 return result;
             }
-            if (!config.mechanics.enabled) {
+            ++noPathFailures;
+            lastFailure = valid.message;
+            if (!mechanics.enabled) {
                 result.status = GenerationStatus::InternalError;
                 result.message = "generated base unexpectedly has no path";
                 return result;
             }
         }
         result.status = GenerationStatus::LayoutUnsolvable;
-        result.message = "all 20 mechanism layouts were verified NoPath";
+        result.message =
+            "Unable to build a valid mechanism layout after " +
+            std::to_string(result.layoutAttempts) +
+            " attempts (construction failures: " + std::to_string(constructionFailures) +
+            ", verified NoPath: " + std::to_string(noPathFailures) +
+            "). Last reason: " + lastFailure;
     } catch (const std::exception& e) {
         result.status = GenerationStatus::InternalError;
         result.message = e.what();

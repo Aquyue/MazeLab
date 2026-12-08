@@ -80,7 +80,8 @@ struct MechanicsConfig {
     }
 };
 
-// 布局结果：只代表结构与数量校验通过，不代表完整状态可解（可解性由 B 判定、C 组织重试）。
+// 布局结果：成功代表结构、数量和关卡拓扑质量检查通过。
+// LayoutUnsolvable 表示当前布局种子无法构造依赖；完整状态可解性仍由工作流调用 B 判定。
 struct LayoutResult {
     GenerationStatus status = GenerationStatus::InternalError;
     std::optional<Maze> maze;

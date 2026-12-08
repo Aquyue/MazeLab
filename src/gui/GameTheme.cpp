@@ -1,86 +1,71 @@
 #include "gui/GameTheme.h"
-
 #include <QApplication>
-#include <QFont>
 #include <QFontDatabase>
 #include <QWidget>
-#include <QDebug>
-#include <QtGlobal>
-#include <algorithm>
-
-namespace {
-QString bodyFamily;
-QString titleFamily;
+#include <QFileInfo>
+QString GameTheme::pixelFontFamily() {
+    static QString pixel;
+    if (pixel.isEmpty()) {
+        const int id =
+            QFontDatabase::addApplicationFont(":/fonts/PixelifySans-VariableFont_wght.ttf");
+        const auto families = QFontDatabase::applicationFontFamilies(id);
+        pixel = families.isEmpty() ? "Consolas" : families.first();
+    }
+    return pixel;
 }
-
 void GameTheme::apply(QWidget* root) {
-    const int fontId = QFontDatabase::addApplicationFont(
-        QStringLiteral(":/fonts/PixelifySans-VariableFont_wght.ttf"));
-    QString pixelFamily;
-    if (fontId >= 0) {
-        const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
-        if (!families.isEmpty()) pixelFamily = families.constFirst();
+    const auto pixel = pixelFontFamily();
+    // The offscreen platform may not enumerate Windows fonts. Use the installed
+    // body font there too, so test renders match the native Windows UI.
+#ifdef Q_OS_WIN
+    if (!QFontDatabase::families().contains("Segoe UI")) {
+        const auto path = qEnvironmentVariable("WINDIR") + "/Fonts/segoeui.ttf";
+        if (QFileInfo::exists(path))
+            QFontDatabase::addApplicationFont(path);
     }
-    if (pixelFamily.isEmpty()) qWarning() << "Unable to register bundled Pixelify Sans; using system title font.";
-    const QStringList installed = QFontDatabase().families();
-    QString body = "Segoe UI";
-    if (!installed.contains(body)) body = QApplication::font().family();
-    QString title = pixelFamily.isEmpty() ? (installed.contains("Georgia") ? "Georgia" : body) : pixelFamily;
-    QFont appFont(body, 10);
-    appFont.setStyleStrategy(QFont::PreferAntialias);
-    QApplication::setFont(appFont);
-    bodyFamily = body;
-    titleFamily = title;
+#endif
+    QApplication::setFont(QFont("Segoe UI", 10));
     root->setStyleSheet(QString::fromUtf8(R"QSS(
-QMainWindow, QWidget { background-color:#171b22; color:#e8dfcb; font-family:"%1"; }
-QFrame#leftpanel, QFrame#rightpanel, QFrame#mazepanel, QFrame#algorithmPanel, QGroupBox { background:#252a32; border:1px solid #625b4c; border-radius:5px; }
-QGroupBox { margin-top:17px; padding:16px 8px 7px; color:#e0ba68; font-family:"%2"; font-weight:700; border:1px solid #756443; }
+QWidget { color:#e7e4db; font-family:"Segoe UI"; font-size:13px; }
+QWidget#sideContents { background:#222831; }
+QMainWindow, QDialog, QWidget#centralWidget { background:#171b22; }
+QFrame[panel="true"] { background:#222831; border:1px solid #766442; border-radius:5px; }
+QWidget#header, QWidget#toolbar, QWidget#playbar { background:#1c222b; border:1px solid #464849; border-radius:4px; }
+QLabel { background:transparent; border:0; }
+QFrame[metric="true"] { background:#1b222b; border:1px solid #675c44; border-radius:4px; }
+QLabel[entry="true"] { border:1px solid #78694b; border-radius:4px; padding:3px 5px; background:#1c232c; }
+QLabel[role="title"], QLabel[role="logo"] { font-family:"%1"; color:#e5c16e; font-weight:600; font-size:22px; }
+QLabel[role="logo"] { font-size:29px; }
+QLabel[role="value"] { color:#ecc775; font-weight:600; font-size:25px; }
+QLabel[role="muted"] { color:#a6adba; font-size:12px; }
+QLabel#statusBadge { color:#edce80; background:#51432b; padding:5px 10px; border:1px solid #95743e; border-radius:3px; }
+QPushButton, QToolButton { background:#2b323c; border:1px solid #8c794e; border-radius:4px; color:#eee8da; padding:8px 13px; min-height:18px; font-weight:600; }
+QPushButton:hover, QToolButton:hover { background:#3b4146; border-color:#e3bd66; }
+QPushButton:pressed, QToolButton:pressed { background:#171d24; }
+QPushButton:disabled, QToolButton:disabled { color:#777e88; background:#2a3039; border-color:#494e57; }
+QPushButton[primary="true"] { background:#bb934b; color:#171b22; border-color:#ebc574; }
+QPushButton[primary="true"]:hover { background:#d1ac60; }
+QPushButton[primary="true"]:disabled { background:#343b44; color:#7c8490; border-color:#535961; }
+QPushButton[nav="true"] { background:transparent; border:0; border-bottom:3px solid transparent; border-radius:0; color:#d0d4dc; font-size:18px; padding:9px 22px; }
+QPushButton[nav="true"]:checked { border-bottom:3px solid #e9c36e; color:#edca78; }
+QComboBox, QLineEdit, QSpinBox { background:#171d25; border:1px solid #84744f; border-radius:3px; padding:6px 9px; min-height:20px; color:#ebe5d7; }
+QComboBox QAbstractItemView { background:#252c36; color:#eee8dd; selection-background-color:#6e5833; }
+QCheckBox { spacing:8px; padding:3px; }
+QCheckBox::indicator { width:16px; height:16px; border:1px solid #a0854c; background:#171d25; }
+QCheckBox::indicator:checked { background:#d0a953; }
+QGroupBox { border:1px solid #665c47; border-radius:4px; margin-top:14px; padding:15px 10px 8px; color:#e4bf6b; }
 QGroupBox::title { subcontrol-origin:margin; left:10px; padding:0 5px; }
-QLabel { background:transparent; color:#e1d8c7; }
-QLabel#textlabel { color:#e3bf70; font-family:"%2"; font-weight:700; padding:8px 2px; }
-QLabel#playerStatusLabel, QLabel#inventoryLabel, QLabel#label { color:#dfba68; font-family:"%2"; font-weight:700; }
-QLabel#stepsLabel, QLabel#costLabel { color:#f0d58c; font-weight:700; padding:2px; }
-QPushButton { color:#eee5d3; background:#343942; border:1px solid #81734f; border-radius:4px; padding:7px 10px; min-height:20px; font-weight:600; }
-QPushButton:hover { background:#464538; border-color:#d0ad5c; color:#ffe3a0; }
-QPushButton:pressed { background:#20242a; border-color:#b78b3c; padding-top:8px; }
-QPushButton:disabled { color:#77756f; background:#292c31; border-color:#45464a; }
-QPushButton#generateMazeButton, QPushButton#autoPlayButton { background:#51452f; border-color:#b18b48; color:#ffe1a0; }
-QComboBox, QSpinBox, QLineEdit { color:#f0e8d8; background:#1c2027; border:1px solid #696354; border-radius:3px; padding:5px 7px; min-height:20px; selection-background-color:#816638; }
-QComboBox:hover, QSpinBox:hover, QLineEdit:hover { border-color:#c4a45e; }
-QComboBox QAbstractItemView { background:#252a32; color:#eee5d3; selection-background-color:#5b4d33; }
-QCheckBox { spacing:7px; }
-QCheckBox::indicator { width:15px; height:15px; }
-QCheckBox::indicator:unchecked { background:#1c2027; border:1px solid #81734f; }
-QCheckBox::indicator:checked { background:#b18b48; border:1px solid #e0c477; }
-QStatusBar { background:#11151b; color:#c9bea8; border-top:1px solid #625b4c; }
-QWidget#portalSlot { background:#1b2027; border:1px solid #78633b; border-radius:4px; }
-QLabel#portalSlot { background:transparent; border:0; padding:4px; color:#f0d58c; }
-)QSS").arg(body, title));
-    updateScale(root);
+QSlider::groove:horizontal { height:5px; background:#505965; border-radius:2px; }
+QSlider::sub-page:horizontal { background:#d9b564; border-radius:2px; }
+QSlider::handle:horizontal { width:15px; margin:-5px 0; border:1px solid #be9750; background:#edce86; border-radius:7px; }
+QMenu { background:#252c35; border:1px solid #8f784a; padding:5px; }
+QMenu::item { padding:8px 22px; }
+QMenu::item:selected { background:#5d4d30; }
+QStatusBar { color:#aab2bf; background:#13181e; border-top:1px solid #3f454e; font-size:12px; }
+QScrollArea { background:transparent; border:0; }
+QToolTip { background:#303641; color:#f1dfb8; border:1px solid #a88a4c; padding:5px; }
+)QSS")
+                            .arg(pixel));
 }
-
-void GameTheme::updateScale(QWidget* root) {
-    if (!root || bodyFamily.isEmpty()) return;
-    const qreal scale = qBound<qreal>(0.90, qMin(root->width() / 1280.0, root->height() / 720.0), 1.20);
-    const auto setFont = [scale](QWidget* widget, qreal base, const QString& family) {
-        QFont font(family);
-        font.setPointSizeF(qBound<qreal>(9.0, base * scale, base >= 20.0 ? base : 18.0));
-        font.setStyleStrategy(QFont::PreferAntialias);
-        widget->setFont(font);
-    };
-    const auto labels = root->findChildren<QWidget*>();
-    for (QWidget* widget : labels) {
-        qreal base = 10.0;
-        if (widget->objectName() == "textlabel") base = 36.0;
-        else if (widget->objectName() == "label") base = 21.0;
-        else if (widget->objectName() == "groupBoxplayerStatusGroupBox" || widget->objectName() == "inventoryGroupBox") base = 22.0;
-        else if (widget->inherits("QGroupBox")) base = 15.0;
-        else if (widget->objectName() == "stepsLabel" || widget->objectName() == "costLabel") base = 11.0;
-        const bool titleWidget = widget->objectName() == "textlabel" || widget->objectName() == "label" || widget->inherits("QGroupBox");
-        setFont(widget, base, titleWidget ? titleFamily : bodyFamily);
-    }
-    QFont font(bodyFamily);
-    font.setPointSizeF(10.0 * scale);
-    QApplication::setFont(font);
-    root->setFont(font);
-}
+void GameTheme::updateScale(
+    QWidget*) { /* Layouts and Qt's device-independent scaling handle resizing. */ }

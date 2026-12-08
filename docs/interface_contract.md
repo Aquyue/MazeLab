@@ -1,5 +1,9 @@
 # MazeLab A/B 接入合同 v0.2
 
+> 2026-12-07 机关反馈更新：MechanismPayload 新增可选完整前后状态，供候选转移预览和最终路径机关回放；算法视觉区分不变。接口与回放控制约定见 [机关反馈说明](mechanism_feedback.md)。
+
+> 2026-12-07 布局更新：SpecialLayout 现在构造有前置支路与必经关卡的布局，并支持共享 RunControl；MazeWorkflow 同时重试布局质量失败和完整求解 NoPath。GUI 已接入，本文末尾的早期环境记录属于 2026-12-02 快照。当前布局规则、测试范围和复现示例见 [机关布局说明](layout_progression.md)。
+
 日期：2026-12-02。当前代码位于本地 `dev`，基于 A 分支 `0267a30`；它已经包含 B 的 `f523d32` 和 main 的 PR #1 合并。此次整合增加真实工作流、生成实验默认接入及联合测试，尚不包含 C 的 GUI。
 
 ## 归属与依赖
@@ -37,14 +41,14 @@ if(generated.status==GenerationStatus::Success) {
 }
 ```
 
-工作流只生成一次基础墙图，之后使用 `selectedSeed + attempt*0x85EBCA6Bu`（uint32 溢出）布置机制，attempt=0..19。每次布局后由 B 的无追踪 BFS 检查可解性；只有 NoPath 会重试。InvalidInput/Cancelled/ResourceLimit/InternalError 立即返回，20 次确认为 NoPath 才返回 LayoutUnsolvable。结果保留基础生成结果、实际布局种子、尝试次数和验证状态，失败不提供最终地图。
+工作流只生成一次基础墙图，之后使用 `selectedSeed + attempt*0x85EBCA6Bu`（uint32 溢出）布置机制，attempt=0..19。SpecialLayout::place 新增可选的第四参数 RunControl*（旧三参数调用继续可用）。每次布局先验证前置支路、区域和关卡必要性，再由 B 的无追踪 BFS 检查完整状态可解性。布局返回 LayoutUnsolvable 或完整求解返回 NoPath 时重试；InvalidInput/Cancelled/ResourceLimit/InternalError 立即返回。耗尽 20 次时返回 LayoutUnsolvable，并分别报告构造失败次数、实际 NoPath 次数和最后原因，不能把未执行求解的布局失败称作 NoPath。validationStatus 只记录最近一次真正执行的完整状态验证结果。结果保留基础生成结果、实际布局种子、尝试次数和验证状态，失败不提供最终地图。
 
 禁用机制时保留基础地图，并做一次 B 可解性验证。工作流共享一次 RunControl 的取消与总超时；独立求解用新 RunControl，避免把已经耗去的工作流时间算到新搜索中。
 
 ## 本次统一的 A 接口
 
 - `MechanicsConfig` 新增 `enabled=false`；默认数量 keyDoorPairs=1、switchGatePairs=1、portalPairs=1、traps=2、trapPenalty=4。**显式设置 enabled=true 才布局。** 启用后数量为 0 表示不放该类，不能自动减少数量。
-- 特殊布局只返回结构/参数错误或成功，完整状态无解由工作流判断，避免把格子不足误当作 NoPath。
+- 特殊布局区分 InvalidInput、LayoutUnsolvable、Cancelled、ResourceLimit、InternalError 和 Success。成功表示结构、数量及新的拓扑质量检查通过；完整状态无解仍由工作流判断。validateLayout 保持通用的结构/数量语义，新增 validateProgression 仅用于新布局质量验证，不改变 Maze/MazeIO 对旧地图的接受规则。
 - `IMazeGenerator/KruskalGenerator/PrimGenerator` 暴露 `(config,control,StepSink)` 调用；保留 EventEmitter 内部重载供原模块测试。内部事件方法使用 record，避免与 Qt 的 emit 宏冲突。
 - UF findCount 包含 unite 内部的两次实际查根，FindStart 也是实际事件；统计含义与真实操作一致。
 - SharedWeights 使用同一份唯一边权和稳定边 ID；Effect 使用计划约定的两组 XOR 种子。比较默认 Custom，actualConfig 中分别记录实际种子。
@@ -70,3 +74,9 @@ C 后续可在工作线程调用 MazeWorkflow，收到 Success 后将拥有数�
 当前七个 CTest 目标：test_union_find、test_min_heap、test_generation、test_search、test_mechanics、test_benchmark、test_integration。测试 fixture 在构建时由 Python 转为 C++ 数据；生产 JSON 由真实 MazeIO 读取。
 
 有 Qt Core/Test 时可编译 QString 适配与 Qt Test 包装；本机未安装 Qt 开发套件，实际验证的是标准 C++ 独立模式。不要把核心测试通过描述成 GUI、Qt 部署或全项目最终验收通过。
+
+## Cached generation previews
+
+`MazeWorkflow::finishBase(GenerateResult, const MechanicsConfig&, RunControl&)` continues from an already generated, validated base maze. It preserves `actualConfig`, candidate selection metadata and walls, and uses the same layout retry / full-state validation path as `generate`. It does not regenerate or derive a new base seed. `generate` remains source-compatible and delegates post-processing to this entry.
+
+`GenerationReplayState` and `GenerationTimeline` consume generator events independently of search replay. `OpenPassage` alone changes displayed walls and accepted-edge progress. New Maze and Compare share `GenerationPreviewWidget`; see [generation_preview.md](generation_preview.md) for request cancellation, immutable seeds, synchronization and truncation rules.

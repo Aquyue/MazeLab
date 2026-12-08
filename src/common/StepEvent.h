@@ -53,6 +53,8 @@ struct MechanismPayload {
     std::size_t actionIndex = 0;
     int mechanismId = 0, extraCost = 0;
     std::uint32_t beforeMask = 0, afterMask = 0;
+    // Complete context for display only; absent in legacy traces.
+    std::optional<StatePayload> fromState, afterState;
 };
 struct RunPayload {
     int rows = 0, cols = 0;

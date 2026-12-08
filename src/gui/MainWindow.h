@@ -1,84 +1,76 @@
-﻿
 #pragma once
-
-#include <QMainWindow>
-#include <QString>
-#include <QKeyEvent>
-
-#include <vector>
-
-#include "common/StepEvent.h"
-#include "common/RunControl.h"
-#include "search/SearchTypes.h"
 #include "app/GameController.h"
-
-class PlaybackController;
+#include "generation/GenerationTypes.h"
+#include "gui/PlaybackController.h"
+#include <QMainWindow>
+#include <memory>
+class QLabel;
+class QPushButton;
+class QComboBox;
+class QSlider;
+class QStackedWidget;
 class QThread;
+class QAction;
 class MazeView;
-
 namespace Ui {
 class MainWindow;
 }
-
 class MainWindow final : public QMainWindow {
     Q_OBJECT
-
   public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override;
-
+    bool loadMazeFile(const QString& path);
+    bool saveMazeFile(const QString& path);
   private slots:
-    // 原有功能
-    void openMaze();
-    void loadMaze(const QString& filePath);
-    void randomizeSeed();
-    void generateMaze();
-    void solveMaze();
-    void finishSolve();
-    void updatePlaybackProgress(std::size_t current, std::size_t total);
-
-    // Game Mode
     void enterGameMode();
     void enterLabMode();
     void restartGame();
+    void solveMaze();
     void requestHint();
-    void finishHint();
-
-  protected:
-    void resizeEvent(QResizeEvent* event) override;
-    // 键盘事件
-    void keyPressEvent(QKeyEvent* event) override;
+    void newMaze();
+    void openMaze();
+    void saveMaze();
+    void showComparison();
 
   private:
-    enum class Mode { Lab, Game };
-
-    // 更新游戏状态显示
+    enum class Mode { Explore, Lab };
+    enum class Job { None, Search, Hint, Generate };
+    void buildUi();
+    void setMode(Mode mode);
+    void setBusy(Job job);
+    void cancelJob();
+    void installMaze(const mazelab::Maze& maze, const QString& difficulty);
     void updateGameStatus();
-
-    // 处理玩家移动
-    void handleGameMove(mazelab::Direction direction);
-
-  private:
-    Ui::MainWindow* ui = nullptr;
-
-    // 原有 GUI 组件
+    void updateInventoryIcons();
+    void syncPlayback();
+    void movePlayer(mazelab::Direction direction);
+    void adoptBase(const mazelab::GenerateConfig&, bool mechanics, mazelab::GenerateResult);
+    bool eventFilter(QObject*, QEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
+    Ui::MainWindow* ui_;
+    Mode mode_ = Mode::Explore;
+    Job job_ = Job::None;
     MazeView* mazeView_ = nullptr;
     PlaybackController* playback_ = nullptr;
-
-    // 原有搜索任务
-    QThread* searchThread_ = nullptr;
-    std::vector<mazelab::StepEvent> searchEvents_;
+    mazelab::GameController game_;
     mazelab::SearchResult searchResult_;
-    mazelab::RunControl* activeControl_ = nullptr;
-    QThread* hintThread_ = nullptr;
-    mazelab::RunControl* hintControl_ = nullptr;
-    mazelab::HintResult hintResult_;
-    mazelab::SearchState hintState_;
-    std::uint64_t hintTaskId_ = 0;
-    bool winAnnounced_ = false;
-    void cancelHint(bool wait);
-
-    // Game Mode
-    mazelab::GameController gameController_;
-    Mode currentMode_ = Mode::Lab;
+    bool hasResult_ = false;
+    QThread* worker_ = nullptr;
+    std::shared_ptr<mazelab::RunControl> control_;
+    std::uint64_t epoch_ = 0;
+    QString difficulty_ = "Custom";
+    QWidget *toolbar_, *playbar_;
+    QStackedWidget* sidebar_;
+    QPushButton *exploreTab_, *labTab_, *runButton_, *playButton_, *stepButton_, *resetButton_,
+        *hintButton_;
+    QComboBox* algorithm_;
+    QSlider *timeline_, *speed_;
+    QLabel *inventoryIcons_ = nullptr, *stateInfo_ = nullptr;
+    QLabel *heading_, *badge_, *mapInfo_, *mazeInfo_, *steps_, *cost_, *keys_, *switches_,
+        *inventory_, *victory_;
+    QLabel *discovered_, *expanded_, *frontier_, *computeTime_, *structureTitle_, *structureHint_,
+        *moreStates_, *resultLabel_, *progress_, *speedLabel_, *legend_;
+    std::vector<QLabel*> structureRows_;
+    QAction *openAction_, *saveAction_;
 };

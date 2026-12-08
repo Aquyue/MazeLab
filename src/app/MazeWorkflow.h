@@ -19,5 +19,7 @@ struct WorkflowResult {
 class MazeWorkflow {
   public:
     static WorkflowResult generate(const WorkflowConfig&, RunControl&, StepSink = {});
+    // Continue from the exact preview; never regenerate or derive its seed again.
+    static WorkflowResult finishBase(GenerateResult, const MechanicsConfig&, RunControl&);
 };
 } // namespace mazelab

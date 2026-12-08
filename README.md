@@ -1,24 +1,44 @@
-# 当前可运行内容：A/B 核心整合
+# MazeLab — 完整集成版本
 
-A 的生成、特殊布局、JSON 读写已与 B 的五种搜索、路径验证、提示和性能实验接通。统一入口 `MazeWorkflow` 负责“生成→布局→可解性检查”，完整 GUI 仍由 C 接入。
+当前包含随机迷宫生成、特殊机关依赖布局、五种求解算法、Explore 游戏界面、Algorithm Lab 搜索回放，以及 New Maze 中的 Kruskal / Prim 双算法生成与数据结构可视化。
+
+- **生成**：Kruskal、Prim、Union-Find、自定义 MinHeap、固定 Seed 与难度选样、必经钥匙门与开关栅门布局。
+- **求解**：BFS / DFS 各递归和非递归版本、A*、完整机关状态转移、路径验证和性能实验。
+- **GUI**：深色像素地牢风；Explore、Algorithm Lab、机关反馈；真实 DSU / Heap / 搜索回放；Settings 和完整 Details。
+- **验证**：当前 Qt Release 构建的 12 组 CTest 通过；原生 Windows 两档缩放通过。具体记录见 [交付说明](delivery/README.md)。
+- **范围**：当前是二维迷宫；BFS 优化步数，A* 优化代价。3D 与并排求解算法比较页未实现。
+
+## 下载与分包
+
+[完整版本与压缩包](https://github.com/Aquyue/MazeLab/releases/tag/v2026.12.08)：生成源码、求解源码、GUI 完整源码、Windows x64 可运行包。模块源码包将跨模块依赖单独放在 `deps/` 并标明用途。
+
+可运行包解压后双击 `Start MazeLab.cmd`，保留 DLL 和插件目录。默认地图、字体和地板图集已嵌入 exe，不依赖开发电脑的源码目录。
+
+## 从源码运行
+
+需要 C++17、CMake、Python 3，以及 Qt 6 MSVC 2022 x64 开发套件。其他电脑显式填写自己的 Qt 路径：
 
 ```powershell
-.\tools\build_b.ps1 -Configuration Release -BuildDirectory .\build-integration
-.\build-integration\Release\mazelab_benchmark.exe .\docs\experiments\AB_release all
-python .\tools\verify_benchmark.py .\docs\experiments\AB_release
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\build_gui.ps1 -Configuration Release -QtPrefixPath 'C:\Qt\6.12.1\msvc2022_64'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\run_gui.ps1 -Configuration Release
 ```
 
-`build_b.ps1` 沿用原脚本名，现会构建 A/B 全部七个测试目标；它自动发现 PATH 或 Visual Studio 内的 CMake，需要 C++17 编译器和 Python 3。通用构建入口也支持 `cmake -S . -B build -DBUILD_TESTING=ON`、`cmake --build build --config Release`、`ctest --test-dir build -C Release --output-on-failure`。
+只构建无需 Qt 的核心：
 
-找到 Qt6 Core/Test 时编译 Qt 适配和 Qt Test 包装；本机已验证的是无需 Qt 的标准 C++ 模式。实验工具支持 search（原 B 基线）、generation（真实生成）、all（联合输入与两类实验）三种模式。默认不传模式仍运行原 B 搜索基线。
+```powershell
+cmake -S . -B build-core -DMAZELAB_ENABLE_QT=OFF -DBUILD_TESTING=ON
+cmake --build build-core --config Release
+ctest --test-dir build-core -C Release --output-on-failure
+```
 
-- [A/B 联合报告与复现](docs/AB_integration_report.md)
-- [当前接口合同](docs/interface_contract.md)
-- [A 生成设计](docs/generation_design.md) / [B 搜索设计](docs/search_design.md)
-- [A 实测记录](docs/test_records_A.md) / [B 测试记录](docs/test_records_B.md)
-- [历史 B 性能分析](docs/performance_analysis.md)
+- [环境及操作说明](配置说明.md)
+- [生成页面与回放](docs/generation_preview.md)
+- [机关布局](docs/layout_progression.md) / [机关反馈](docs/mechanism_feedback.md)
+- [接口合同](docs/interface_contract.md)
+- [生成设计](docs/generation_design.md) / [求解设计](docs/search_design.md)
+- [A/B 历史整合报告](docs/AB_integration_report.md)
 
-以下保留原始项目方案；其中的 GUI、演示和打包项目仍是团队目标，不能视作当前全部实现。
+以下是历史设计方案，部分目标超出本次已实现范围；当前实现情况以上述说明及实际测试为准。
 
 ---
 

@@ -136,6 +136,8 @@ class SearchContext {
         p.after = move.after.pos;
         p.actionIndex = action;
         p.mechanismId = special->id;
+        p.fromState = display(move.from);
+        p.afterState = display(move.after);
         switch (special->kind) {
         case SpecialKind::Key:
             if (move.from.keysMask != move.after.keysMask) {
@@ -267,6 +269,7 @@ SearchResult runSearch(const Maze& maze, const SolveConfig& config, RunControl& 
                          "path verification failed: " + checked.message);
         }
         if (ctx.result.status == SearchStatus::Success) {
+            std::int64_t pathCost = 0;
             for (std::size_t i = 0; i < ctx.result.moves.size(); ++i) {
                 const auto& m = ctx.result.moves[i];
                 MechanismPayload p;
@@ -274,6 +277,12 @@ SearchResult runSearch(const Maze& maze, const SolveConfig& config, RunControl& 
                 p.entered = m.entered;
                 p.after = m.after.pos;
                 p.actionIndex = i;
+                p.fromState = ctx.display(m.from);
+                p.fromState->g = pathCost;
+                pathCost += m.cost;
+                p.afterState = ctx.display(m.after);
+                p.afterState->g = pathCost;
+                p.extraCost = m.cost - 1;
                 ctx.emit(StepKind::PathStep, p);
             }
         } else {
