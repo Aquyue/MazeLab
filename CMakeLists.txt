@@ -69,6 +69,8 @@ if(TARGET Qt6::Widgets)
         src/gui/GenerationComparePanel.cpp
         src/gui/GenerationComparePanel.h
         src/gui/GenerationComparePanel.ui
+        src/gui/AlgorithmComparePanel.cpp
+        src/gui/AlgorithmComparePanel.h
      )
 
     qt6_add_resources(MazeLab "pixel_dungeon" PREFIX "/pixel_dungeon"
