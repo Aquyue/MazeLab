@@ -37,8 +37,10 @@ class SettingsButton final : public QToolButton {
     }
 };
 } // namespace
-NewMazeDialog::NewMazeDialog(QWidget* parent, bool comparisonOnly, RunLimits limits)
-    : QDialog(parent), limits_(limits) {
+NewMazeDialog::NewMazeDialog(QWidget* parent, bool comparisonOnly, RunLimits limits, bool embedded)
+    : QDialog(parent), limits_(limits), embedded_(embedded) {
+    if (embedded_)
+        setWindowFlags(Qt::Widget);
     setObjectName("newMazeDialog");
     setWindowTitle(comparisonOnly ? "MazeLab | Generation Comparison"
                                   : "MazeLab | New Maze / Generation");
@@ -58,9 +60,11 @@ QFrame#mazeSettingsPanel { background:#202731; border:1px solid #83714b; border-
 QPlainTextEdit { background:#1b232d; color:#D5D9E2; border:1px solid #414c59; font-family:"Segoe UI"; font-size:12pt; }
 )QSS")
                                      .arg(GameTheme::pixelFontFamily()));
-    setMinimumSize(760, 540);
-    const auto area = screen()->availableGeometry();
-    resize(std::min(1440, area.width() - 48), std::min(900, area.height() - 70));
+    if (!embedded_) {
+        setMinimumSize(760, 540);
+        const auto area = screen()->availableGeometry();
+        resize(std::min(1440, area.width() - 48), std::min(900, area.height() - 70));
+    }
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(12, 12, 12, 12);
     root->setSpacing(10);
@@ -72,6 +76,8 @@ QPlainTextEdit { background:#1b232d; color:#D5D9E2; border:1px solid #414c59; fo
     separator->setFrameShape(QFrame::HLine);
     separator->setStyleSheet("color:#414c59;");
     root->addWidget(separator);
+    title->setVisible(!embedded_);
+    separator->setVisible(!embedded_);
     // The full settings remain the SAME production controls, now in a small popup.
     settingsPanel_ = new QFrame(this, Qt::Popup);
     settingsPanel_->setObjectName("mazeSettingsPanel");
@@ -156,6 +162,31 @@ QPlainTextEdit { background:#1b232d; color:#D5D9E2; border:1px solid #414c59; fo
     inputModeButton_->setObjectName("generationInputModeButton");
     tools->addWidget(inputModeButton_);
     root->addWidget(bar);
+    if (embedded_) {
+        for (auto* widget : {static_cast<QWidget*>(settingsButton_), static_cast<QWidget*>(random),
+                            static_cast<QWidget*>(inputModeButton_), static_cast<QWidget*>(summary_),
+                            static_cast<QWidget*>(seedSummary_)})
+            widget->hide();
+        for (auto* label : bar->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly))
+            label->hide();
+        for (auto* field : {static_cast<QWidget*>(rows_), static_cast<QWidget*>(cols_),
+                           static_cast<QWidget*>(seed_), static_cast<QWidget*>(comparison_)}) {
+            auto* caption = form->labelForField(field);
+            form->removeWidget(caption);
+            form->removeWidget(field);
+            tools->addWidget(caption);
+            field->setMaximumWidth(field == comparison_ ? 210 : 120);
+            tools->addWidget(field);
+        }
+        auto* regenerate = new QPushButton("Generate");
+        regenerate->setProperty("primary", true);
+        tools->addWidget(regenerate);
+        connect(regenerate, &QPushButton::clicked, this, [this] {
+            invalidate();
+            debounce_->stop();
+            prepare();
+        });
+    }
     status_ = new QLabel;
     status_->setObjectName("comparisonSummaryLabel");
     status_->setProperty("role", "muted");
@@ -173,6 +204,16 @@ QPlainTextEdit { background:#1b232d; color:#D5D9E2; border:1px solid #414c59; fo
     preview_->setFooterActions(cancel, use_);
     if (comparisonOnly)
         use_->hide();
+    if (embedded_) {
+        cancel->hide();
+        preview_->enableAdoption([this](int side) {
+            if (!previewReady())
+                return;
+            auto config = batch_->input;
+            config.algorithm = side ? GenerateAlgorithm::Prim : GenerateAlgorithm::Kruskal;
+            emit mazeChosen(config, includeMechanics(), batch_->tracks[side].result);
+        });
+    }
     debounce_ = new QTimer(this);
     debounce_->setSingleShot(true);
     debounce_->setInterval(300);
@@ -199,6 +240,24 @@ QPlainTextEdit { background:#1b232d; color:#D5D9E2; border:1px solid #414c59; fo
     syncPreset();
     invalidate();
 }
+void NewMazeDialog::configureComparison(const Maze& maze) {
+    const QSignalBlocker rowsBlock(rows_), colsBlock(cols_), seedBlock(seed_), mechanicsBlock(mechanics_);
+    rows_->setValue(maze.rows());
+    cols_->setValue(maze.cols());
+    seed_->setText(QString::number(maze.seed));
+    mechanics_->setChecked(!maze.specials().empty());
+    invalidate();
+}
+
+void NewMazeDialog::setAdoptionEnabled(bool enabled) {
+    preview_->setAdoptionEnabled(enabled);
+}
+
+void NewMazeDialog::suspendPreview() {
+    preview_->suspend();
+    settingsPanel_->hide();
+}
+
 void NewMazeDialog::resizeEvent(QResizeEvent* event) {
     QDialog::resizeEvent(event);
     const int margin = width() < 1000 ? 8 : 12;
@@ -241,6 +300,8 @@ NewMazeDialog::~NewMazeDialog() {
     }
 }
 void NewMazeDialog::done(int result) {
+    if (embedded_)
+        return;
     closing_ = true;
     ++revision_;
     debounce_->stop();
@@ -327,7 +388,8 @@ void NewMazeDialog::prepare() {
     const auto limits = limits_;
     cancellation_ = std::make_shared<std::atomic_bool>(false);
     const auto cancel = cancellation_;
-    status_->setText("Preparing both algorithms with the selected difficulty...");
+    status_->setText("Generating Kruskal and Prim candidates…");
+    status_->setVisible(embedded_);
     auto* thread = QThread::create([batch, cancel, limits] {
         for (int side = 0; side < 2; ++side) {
             // Each algorithm starts its own equivalent budget ONCE, sharing cancellation only.
@@ -371,7 +433,7 @@ void NewMazeDialog::prepare() {
                              .arg(comparable ? (same ? "Yes" : "No") : "Unavailable"));
         inputModeButton_->setToolTip(status_->text());
         settingsButton_->setToolTip(status_->text());
-        status_->hide();
+        status_->setVisible(embedded_);
     });
     thread->start();
 }

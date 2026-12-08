@@ -26,11 +26,13 @@ SearchResult AStarSolver::solve(const Maze& m, const SolveConfig& c, RunControl&
         for (const auto& e : ctx.maze.specials())
             if (e.kind == SpecialKind::Portal)
                 hasPortal = true;
-        // Teleports can make Manhattan overestimate; h=0 preserves minimum-cost results.
+        // A stair covers one horizontal and one vertical unit for cost 3.
+        // Portals have arbitrary displacement, so use zero when any is present.
         auto heuristic = [&](const SearchState& state) -> std::int64_t {
             return hasPortal ? 0
                              : std::abs(state.pos.row - ctx.maze.goal.row) +
-                                   std::abs(state.pos.col - ctx.maze.goal.col);
+                                   std::abs(state.pos.col - ctx.maze.goal.col) +
+                                   2 * std::abs(state.pos.floor - ctx.maze.goal.floor);
         };
         using Heap = MinHeap<Entry, Earlier>;
         typename Heap::Observer observer;

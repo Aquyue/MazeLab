@@ -345,7 +345,7 @@ int main(int argc, char** argv) {
                   c.mechanics.enabled = false;
                   run = RunControl{};
                   CHECK(MazeWorkflow::generate(c, run).status == GenerationStatus::Success);
-                  auto legacy = MazeIO::load(std::filesystem::path(MAZELAB_SOURCE_DIR) /
+                  auto legacy = MazeIO::load(std::filesystem::u8path(MAZELAB_SOURCE_DIR) /
                                              "data/demo_mechanics.maze.json");
                   CHECK(legacy && legacy.maze);
                   checkedSolve(*legacy.maze);

@@ -1,4 +1,5 @@
 #include "gui/MainWindow.h"
+#include "gui/MazeSetup.h"
 #include "gui/MazeView.h"
 #include "gui/NewMazeDialog.h"
 #include "gui/GenerationPreviewWidget.h"
@@ -29,6 +30,7 @@
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QMessageBox>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -281,25 +283,88 @@ void verifyGenerationPreview() {
     REQUIRE(trace->timeline().states[0].incomplete && trace->timeline().states[1].incomplete);
     REQUIRE(truncated.selectedResult() && child<QPushButton>(truncated,"confirmGenerateButton")->isEnabled());
     truncated.reject();
-    // Production modal -> preview -> Use -> MainWindow must install precisely the selected walls.
-    MainWindow window;window.show();auto* view=child<MazeView>(window,"mazeView");
-    auto* run=child<QPushButton>(window,"runButton");
-    for(int side=0;side<2;++side)for(bool mechanics:{false,true}){
-        std::optional<Maze> selected;
-        QTimer::singleShot(25,[&]{
-            auto* d=qobject_cast<NewMazeDialog*>(QApplication::activeModalWidget());REQUIRE(d);
-            child<QComboBox>(*d,"difficultyComboBox")->setCurrentIndex(3);
-            child<QSpinBox>(*d,"rowsSpinBox")->setValue(10);child<QSpinBox>(*d,"colsSpinBox")->setValue(10);
-            child<QLineEdit>(*d,"seedLineEdit")->setText("42");child<QCheckBox>(*d,"mechanicsCheckBox")->setChecked(mechanics);
-            until([&]{return d->previewReady();});
-            child<QRadioButton>(*d,side?"selectPrim":"selectKruskal")->click();
-            selected=d->selectedResult()->maze;
-            child<QPushButton>(*d,"confirmGenerateButton")->click();
-        });
-        invoke(window,"newMaze");until([&]{return run->isEnabled();});
-        REQUIRE(selected && view->mazeSnapshot());REQUIRE(sameBaseWalls(*selected,*view->mazeSnapshot()));
-        REQUIRE(view->mazeSnapshot()->specials().size()==(mechanics?8:0));
+    std::cout << "PASS generation preview controls, stale requests, trace limits, equal maps and captures\n";
+}
+void verifyMazeSetup() {
+    // Use the setup preview on startup and when replacing an existing map.
+    MainWindow window;
+    window.resize(1280, 720);
+    window.show();
+    auto* setup = child<MazeSetup>(window, "mazeSetup");
+    auto* view = child<MazeView>(window, "mazeView");
+    auto* generate = child<QPushButton>(*setup, "generateSetupMaze");
+    auto* use = child<QPushButton>(*setup, "useSetupMaze");
+    auto* rows = child<QSpinBox>(*setup, "setupRows");
+    auto* cols = child<QSpinBox>(*setup, "setupColumns");
+    auto* seed = child<QLineEdit>(*setup, "setupSeed");
+    auto* generator = child<QComboBox>(*setup, "setupGenerator");
+    auto* mechanicsBox = child<QCheckBox>(*setup, "setupMechanics");
+    const auto captures = QStringLiteral(MAZELAB_CAPTURE_DIR);
+    REQUIRE(setup->isVisible() && !view->mazeSnapshot());
+    REQUIRE(rows->maximum() == 60 && cols->maximum() == 60);
+    englishOnly(window);
+    REQUIRE(window.grab().save(captures + "/maze-setup-1280x720.png"));
+    seed->setText("4294967296");
+    generate->click();
+    REQUIRE(child<QLabel>(*setup, "setupStatus")->text().contains("unsigned 32-bit"));
+    REQUIRE(seed->text() == "4294967296" && !view->mazeSnapshot());
+    rows->setValue(10);
+    cols->setValue(10);
+    seed->setText("42");
+    for (int side = 0; side < 2; ++side) {
+        for (bool mechanics : {false, true}) {
+            if (!setup->isVisible())
+                child<QPushButton>(window, "newMazeButton")->click();
+            REQUIRE(seed->text() == "42" && rows->value() == 10);
+            generator->setCurrentIndex(side);
+            mechanicsBox->setChecked(mechanics);
+            generate->click();
+            until([&] { return use->isVisible(); });
+            const auto* preview = child<GenerationPreviewWidget>(*setup, "generationPreview");
+            const auto& track = preview->timeline().preview()->tracks[side];
+            REQUIRE(track.result.maze && !track.events.empty());
+            auto selected = *track.result.maze;
+            use->click();
+            REQUIRE(view->mazeSnapshot() && sameBaseWalls(selected, *view->mazeSnapshot()));
+            REQUIRE(view->mazeSnapshot()->seed == 42);
+            REQUIRE(view->mazeSnapshot()->specials().size() == (mechanics ? 8 : 0));
+            REQUIRE(child<QLabel>(window, "mapSummary")->text().contains("2D Maze"));
+        }
     }
+    const auto previous = MazeIO::serialize(*view->mazeSnapshot());
+    child<QPushButton>(window, "newMazeButton")->click();
+    child<QPushButton>(*setup, "cancelSetup")->click();
+    REQUIRE(!setup->isVisible() && previous == MazeIO::serialize(*view->mazeSnapshot()));
+    child<QPushButton>(window, "newMazeButton")->click();
+    child<QPushButton>(*setup, "select3DMaze")->click();
+    REQUIRE(rows->maximum() == 30 && cols->maximum() == 30);
+    REQUIRE(window.grab().save(captures + "/maze-setup-3d-1280x720.png"));
+    mechanicsBox->setChecked(false);
+    seed->clear();
+    generate->click();
+    until([&] { return !setup->isVisible(); });
+    const auto first = view->mazeSnapshot();
+    REQUIRE(first && first->floors() == 4 && first->validateBase());
+    REQUIRE(child<QLabel>(window, "mapSummary")->text().contains("× 4 Floors"));
+    REQUIRE(child<QPushButton>(window, "enter3DButton")->isVisible());
+    REQUIRE(window.grab().save(captures + "/explore-3d-1280x720.png"));
+    for (auto* floor : window.findChildren<QPushButton*>("floorTab"))
+        if (floor->text() == "Floor 3")
+            floor->click();
+    REQUIRE(view->floor() == 2);
+    child<QPushButton>(window, "labTab")->click();
+    REQUIRE(view->floor() == first->start.floor);
+    REQUIRE(!child<QPushButton>(window, "performanceAnalysisButton")->isVisible());
+    REQUIRE(!child<QPushButton>(window, "compareButton")->isVisible());
+    REQUIRE(child<QPushButton>(window, "runButton")->text() == "Run && Open 3D View");
+    REQUIRE(window.grab().save(captures + "/lab-3d-1280x720.png"));
+    child<QPushButton>(window, "exploreTab")->click();
+    REQUIRE(view->floor() == 2);
+    child<QPushButton>(window, "newMazeButton")->click();
+    REQUIRE(seed->text().isEmpty());
+    generate->click();
+    until([&] { return !setup->isVisible(); });
+    REQUIRE(view->mazeSnapshot()->seed != first->seed);
     window.close();
     std::cout<<"PASS generation preview controls, seeds, stale requests, trace limits, equal maps, captures and exact adoption\n";
 }
@@ -418,20 +483,17 @@ void verifyMechanismFeedback(const QString& tempPath) {
     until([&]{return child<QPushButton>(window,"hintButton")->isEnabled();});
     REQUIRE(!view->feedback() && view->displayedKeys()==0);
     for (int generator=0;generator<2;++generator) {
-        QTimer::singleShot(10,[&] {
-            auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!dialog) return;
-            child<QComboBox>(*dialog,"difficultyComboBox")->setCurrentIndex(3);
-            child<QSpinBox>(*dialog,"rowsSpinBox")->setValue(10);
-            child<QSpinBox>(*dialog,"colsSpinBox")->setValue(10);
-            child<QRadioButton>(*dialog, generator ? "selectPrim" : "selectKruskal")->click();
-            child<QLineEdit>(*dialog,"seedLineEdit")->setText("42");
-            child<QCheckBox>(*dialog,"mechanicsCheckBox")->setChecked(true);
-            until([&] { return child<QPushButton>(*dialog, "confirmGenerateButton")->isEnabled(); });
-            child<QPushButton>(*dialog,"confirmGenerateButton")->click();
-        });
-        invoke(window,"newMaze");
-        until([&]{return child<QPushButton>(window,"runButton")->isEnabled();});
+        invoke(window, "newMaze");
+        auto* setup = child<MazeSetup>(window, "mazeSetup");
+        child<QSpinBox>(*setup, "setupRows")->setValue(10);
+        child<QSpinBox>(*setup, "setupColumns")->setValue(10);
+        child<QComboBox>(*setup, "setupGenerator")->setCurrentIndex(generator);
+        child<QLineEdit>(*setup, "setupSeed")->setText("42");
+        child<QCheckBox>(*setup, "setupMechanics")->setChecked(true);
+        child<QPushButton>(*setup, "generateSetupMaze")->click();
+        auto* use = child<QPushButton>(*setup, "useSetupMaze");
+        until([&] { return use->isVisible(); });
+        use->click();
         auto generated=*view->mazeSnapshot();
         REQUIRE(generated.rows()==10 && generated.cols()==10 && generated.specials().size()==8);
         RunControl solveControl;
@@ -543,6 +605,7 @@ int main(int argc, char** argv) {
         std::cout << "PASS real five-algorithm trace seeking, replay identity and speed\n";
         verifyGenerationVisuals();
         verifyGenerationPreview();
+        verifyMazeSetup();
         verifyMechanismFeedback(temp.path());
         verifyPerformanceAnalysisCaptures(*input.maze);
         std::cout << "START production MainWindow\n";
@@ -556,6 +619,8 @@ int main(int argc, char** argv) {
         auto* explore = child<QPushButton>(window, "exploreTab");
         auto* lab = child<QPushButton>(window, "labTab");
         REQUIRE(explore->isChecked());
+        REQUIRE(!view->mazeSnapshot());
+        REQUIRE(window.loadMazeFile(QStringLiteral(MAZELAB_SOURCE_DIR "/data/demo_perfect.maze.json")));
         REQUIRE(view->mazeSnapshot());
         const auto initial = MazeIO::serialize(*view->mazeSnapshot());
         QTest::keyClick(&window, Qt::Key_D);
@@ -623,7 +688,64 @@ int main(int argc, char** argv) {
             REQUIRE(controller->position() == 0 && controller->state().path.empty());
         }
         std::cout << "PASS five searches, live structures, delayed final path, seek and reset\n";
-        // Cancelling a queued completion must never install stale state.
+        // Playback position and performance results survive tab changes.
+        runButton->click();
+        until([&] { return runButton->isEnabled() && controller->size() > 0; });
+        controller->seek(controller->size() / 2);
+        const auto playbackPosition = controller->position();
+        child<QPushButton>(window, "performanceAnalysisButton")->click();
+        auto* performance = window.findChild<AlgorithmComparePanel*>();
+        REQUIRE(performance && performance->isVisible() && !performance->isWindow());
+        child<QPushButton>(*performance, "runComparisonButton")->click();
+        until([&] { return child<QPushButton>(*performance, "exportComparisonCsvButton")->isEnabled(); });
+        auto* table = child<QTableWidget>(*performance, "performanceResultsTable");
+        REQUIRE(table->horizontalHeaderItem(7)->text() == "Total Cost");
+        for (int row = 0; row < 5; ++row) {
+            const SolveAlgorithm benchmarkOrder[]{SolveAlgorithm::BfsRecursive,
+                SolveAlgorithm::BfsIterative, SolveAlgorithm::DfsRecursive,
+                SolveAlgorithm::DfsIterative, SolveAlgorithm::AStar};
+            const auto algorithm = benchmarkOrder[row];
+            RunControl control;
+            const auto expected = SearchService::solve(*view->mazeSnapshot(), {algorithm, {}}, control);
+            REQUIRE(expected.status == SearchStatus::Success);
+            REQUIRE(table->item(row, 6)->text().toULongLong() == expected.steps);
+            REQUIRE(table->item(row, 7)->text().toLongLong() == expected.totalCost);
+        }
+        const auto csvDir = temp.path() + "/csv";
+        REQUIRE(QDir().mkpath(csvDir));
+        QString exportMessage;
+        QTimer::singleShot(60, [&] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            REQUIRE(dialog);
+            dialog->setDirectory(csvDir);
+            child<QLineEdit>(*dialog, "fileNameEdit")->setText(csvDir);
+            QTimer::singleShot(100, [&] {
+                if (auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                    exportMessage = message->windowTitle() + " " + message->text();
+                    message->accept();
+                }
+            });
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        child<QPushButton>(*performance, "exportComparisonCsvButton")->click();
+        const auto csv = QDir(temp.path() + "/csv").entryList({"*.csv"}, QDir::Files);
+        if (csv.isEmpty())
+            std::cerr << "Export response: " << exportMessage.toStdString() << '\n';
+        REQUIRE(!csv.isEmpty());
+        REQUIRE(exportMessage.startsWith("Export complete"));
+        for (const auto& name : csv) {
+            if (!name.contains("search"))
+                continue;
+            QFile samples(temp.path() + "/csv/" + name);
+            REQUIRE(samples.open(QIODevice::ReadOnly));
+            REQUIRE(samples.readLine().contains("totalCost"));
+        }
+        explore->click();
+        lab->click();
+        REQUIRE(performance->isVisible() && table->item(0, 8)->text() == "Success");
+        child<QPushButton>(window, "searchVisualizationButton")->click();
+        REQUIRE(controller->position() == playbackPosition);
+        // A completed or cancelled older task must never overwrite a replacement.
         runButton->click();
         explore->click();
         QTest::qWait(30);
@@ -654,22 +776,18 @@ int main(int argc, char** argv) {
                 dialog.config().seed == 7654);
         REQUIRE(!dialog.includeMechanics());
         englishOnly(dialog);
+        auto* setup = child<MazeSetup>(window, "mazeSetup");
         auto createMaze = [&](bool mechanics, const QString& seed, int generator = 0) {
-            QTimer::singleShot(30, [&, mechanics, seed, generator] {
-                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!d)
-                    return;
-                child<QComboBox>(*d, "difficultyComboBox")->setCurrentIndex(3);
-                child<QSpinBox>(*d, "rowsSpinBox")->setValue(12);
-                child<QSpinBox>(*d, "colsSpinBox")->setValue(16);
-                child<QLineEdit>(*d, "seedLineEdit")->setText(seed);
-                child<QRadioButton>(*d, generator ? "selectPrim" : "selectKruskal")->click();
-                child<QCheckBox>(*d, "mechanicsCheckBox")->setChecked(mechanics);
-                until([&] { return child<QPushButton>(*d, "confirmGenerateButton")->isEnabled(); });
-                child<QPushButton>(*d, "confirmGenerateButton")->click();
-            });
             invoke(window, "newMaze");
-            until([&] { return runButton->isEnabled(); });
+            child<QSpinBox>(*setup, "setupRows")->setValue(12);
+            child<QSpinBox>(*setup, "setupColumns")->setValue(16);
+            child<QLineEdit>(*setup, "setupSeed")->setText(seed);
+            child<QComboBox>(*setup, "setupGenerator")->setCurrentIndex(generator);
+            child<QCheckBox>(*setup, "setupMechanics")->setChecked(mechanics);
+            child<QPushButton>(*setup, "generateSetupMaze")->click();
+            auto* use = child<QPushButton>(*setup, "useSetupMaze");
+            until([&] { return use->isVisible(); });
+            use->click();
             REQUIRE(view->mazeSnapshot()->rows() == 12 && view->mazeSnapshot()->cols() == 16);
         };
         createMaze(false, "7654");
@@ -685,22 +803,17 @@ int main(int argc, char** argv) {
         createMaze(true, "7654");
         REQUIRE(!view->mazeSnapshot()->specials().empty());
         const auto beforeFailedGeneration = MazeIO::serialize(*view->mazeSnapshot());
-        QTimer::singleShot(30, [&] {
-            auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-            if (!d)
-                return;
-            child<QComboBox>(*d, "difficultyComboBox")->setCurrentIndex(3);
-            child<QSpinBox>(*d, "rowsSpinBox")->setValue(1);
-            child<QSpinBox>(*d, "colsSpinBox")->setValue(30);
-            child<QLineEdit>(*d, "seedLineEdit")->setText("42");
-            child<QCheckBox>(*d, "mechanicsCheckBox")->setChecked(true);
-            until([&] { return child<QPushButton>(*d, "confirmGenerateButton")->isEnabled(); });
-            child<QPushButton>(*d, "confirmGenerateButton")->click();
-        });
         invoke(window, "newMaze");
-        until([&] { return runButton->isEnabled(); });
+        child<QSpinBox>(*setup, "setupRows")->setValue(1);
+        child<QSpinBox>(*setup, "setupColumns")->setValue(30);
+        child<QLineEdit>(*setup, "setupSeed")->setText("42");
+        child<QCheckBox>(*setup, "setupMechanics")->setChecked(true);
+        child<QPushButton>(*setup, "generateSetupMaze")->click();
+        until([&] { return child<QLabel>(*setup, "setupStatus")->text().contains("Generation failed"); });
+        REQUIRE(setup->isVisible() && child<QSpinBox>(*setup, "setupRows")->value() == 1);
+        REQUIRE(child<QLineEdit>(*setup, "setupSeed")->text() == "42");
         REQUIRE(MazeIO::serialize(*view->mazeSnapshot()) == beforeFailedGeneration);
-        REQUIRE(window.statusBar()->currentMessage().contains("Generation failed"));
+        child<QPushButton>(*setup, "cancelSetup")->click();
         std::cout
             << "PASS impossible staged layout reports failure and preserves the old GUI map\n";
 
@@ -748,9 +861,15 @@ int main(int argc, char** argv) {
         }
         const auto generationCapture = QStringLiteral(MAZELAB_CAPTURE_DIR) + "/generation-compare.png";
         REQUIRE(compare->grab().save(generationCapture));
-        compare->close();
-        QTest::qWait(20);
-        std::cout << "PASS generation comparison in Effect and SharedWeights modes\n";
+        REQUIRE(compare->isVisible() && !compare->isWindow());
+        REQUIRE(child<QSpinBox>(*compare, "rowsSpinBox")->value() == view->mazeSnapshot()->rows());
+        REQUIRE(child<QSpinBox>(*compare, "colsSpinBox")->value() == view->mazeSnapshot()->cols());
+        auto candidate = *compare->previewBatch()->tracks[1].result.maze;
+        child<QPushButton>(*compare, "usePrimMaze")->click();
+        until([&] { return view->mazeSnapshot()->generator == "Prim"; });
+        REQUIRE(sameBaseWalls(candidate, *view->mazeSnapshot()));
+        REQUIRE(view->mazeSnapshot()->generator == "Prim" && controller->size() == 0);
+        std::cout << "PASS embedded generation comparison in both modes and exact adoption\n";
         const auto captures = QStringLiteral(MAZELAB_CAPTURE_DIR) + "/" +
                               QApplication::platformName() + "-" +
                               qEnvironmentVariable("QT_SCALE_FACTOR", "1");
@@ -777,6 +896,7 @@ int main(int argc, char** argv) {
         {
             auto* closing = new MainWindow;
             closing->show();
+            REQUIRE(closing->loadMazeFile(savePath));
             invoke(*closing, "enterLabMode");
             invoke(*closing, "solveMaze");
             delete closing;
@@ -784,28 +904,31 @@ int main(int argc, char** argv) {
         {
             auto* closing = new MainWindow;
             closing->show();
+            REQUIRE(closing->loadMazeFile(savePath));
             invoke(*closing, "requestHint");
             delete closing;
         }
         {
             MainWindow pending;
-            const auto original =
-                MazeIO::serialize(*child<MazeView>(pending, "mazeView")->mazeSnapshot());
-            QTimer::singleShot(30, [] {
-                auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                if (!d)
-                    return;
-                child<QComboBox>(*d, "difficultyComboBox")->setCurrentIndex(3);
-                child<QSpinBox>(*d, "rowsSpinBox")->setValue(60);
-                child<QSpinBox>(*d, "colsSpinBox")->setValue(60);
-                until([&] { return child<QPushButton>(*d, "confirmGenerateButton")->isEnabled(); });
-                child<QPushButton>(*d, "confirmGenerateButton")->click();
-            });
-            invoke(pending, "newMaze");
+            pending.show();
+            REQUIRE(pending.loadMazeFile(savePath));
+            auto* view = child<MazeView>(pending, "mazeView");
+            const auto original = MazeIO::serialize(*view->mazeSnapshot());
             invoke(pending, "enterLabMode");
-            QTest::qWait(20);
-            REQUIRE(original ==
-                    MazeIO::serialize(*child<MazeView>(pending, "mazeView")->mazeSnapshot()));
+            invoke(pending, "solveMaze");
+            invoke(pending, "newMaze");
+            auto* setup = child<MazeSetup>(pending, "mazeSetup");
+            child<QSpinBox>(*setup, "setupRows")->setValue(60);
+            child<QSpinBox>(*setup, "setupColumns")->setValue(60);
+            child<QPushButton>(*setup, "generateSetupMaze")->click();
+            child<QPushButton>(*setup, "cancelSetup")->click();
+            until([&] { return !setup->isVisible(); });
+            REQUIRE(original == MazeIO::serialize(*view->mazeSnapshot()));
+            invoke(pending, "enterLabMode");
+            invoke(pending, "solveMaze");
+            REQUIRE(pending.loadMazeFile(QStringLiteral(MAZELAB_SOURCE_DIR "/data/demo_perfect.maze.json")));
+            QTest::qWait(50);
+            REQUIRE(child<PlaybackController>(pending, "playbackController")->size() == 0);
         }
         {
             GenerationComparePanel pending;

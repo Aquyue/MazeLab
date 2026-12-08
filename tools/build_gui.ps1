@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if (-not $BuildDirectory) { $BuildDirectory = Join-Path $repoRoot 'build-gui' }
+if (-not $BuildDirectory) { $BuildDirectory = Join-Path $repoRoot 'build-gui-integrated' }
 if (-not $QtPrefixPath) {
     $manifestPath = Join-Path $repoRoot 'build-tools\gui-toolchain.json'
     if (-not (Test-Path -LiteralPath $manifestPath)) { throw 'Pass -QtPrefixPath pointing to your Qt 6 MSVC 2022 64-bit kit.' }

@@ -5,3 +5,8 @@
 /dist/
 /out/
 __pycache__/
+/unreal/*/Binaries/
+/unreal/*/Build/
+/unreal/*/DerivedDataCache/
+/unreal/*/Intermediate/
+/unreal/*/Saved/

@@ -46,7 +46,7 @@ struct Graph {
     std::vector<std::vector<int>> edges;
     std::vector<int> path, pathIndex, owner, branchParent, branchDepth;
     Graph(const Maze& m, RunControl* c)
-        : maze(m), control(c), count(m.rows() * m.cols()), edges(count), pathIndex(count, -1),
+        : maze(m), control(c), count(m.slotCount()), edges(count), pathIndex(count, -1),
           owner(count, -1), branchParent(count, -1), branchDepth(count, 0) {
         for (int i = 0; i < count; ++i) {
             poll(control);
@@ -95,16 +95,16 @@ struct Graph {
         }
     }
     int index(Position p) const {
-        return p.row * maze.cols() + p.col;
+        return maze.index(p);
     }
     Position position(int i) const {
-        return {i / maze.cols(), i % maze.cols()};
+        return maze.position(i);
     }
     std::vector<int> components(const std::vector<bool>& blocked) const {
         std::vector<int> labels(count, -1);
         int component = 0;
         for (int i = 0; i < count; ++i)
-            if (!blocked[i] && labels[i] < 0) {
+            if (maze.contains(position(i)) && !blocked[i] && labels[i] < 0) {
                 std::queue<int> queue;
                 queue.push(i);
                 labels[i] = component;
@@ -211,7 +211,8 @@ std::vector<int> chooseBarriers(const Graph& g, int stages, Random& random) {
         return {};
     std::vector<bool> hasBranch(length + 1, false);
     for (int i = 0; i < g.count; ++i)
-        if (g.pathIndex[i] < 0 && g.owner[i] >= 0 && g.edges[i].size() == 1)
+        if (g.pathIndex[i] < 0 && g.owner[i] >= 0 && g.edges[i].size() == 1 &&
+            g.maze.acceptsSpecial(g.position(i)))
             hasBranch[g.owner[i]] = true;
     std::vector<int> nextBranch(length + 1, -1);
     int next = -1;
@@ -227,7 +228,9 @@ std::vector<int> chooseBarriers(const Graph& g, int stages, Random& random) {
     for (int remaining = 1; remaining <= stages; ++remaining) {
         std::vector<bool> suffix(length + 1, false);
         for (int b = length - 1; b >= 0; --b)
-            suffix[b] = suffix[b + 1] || possible[remaining - 1][b + 1];
+            suffix[b] = suffix[b + 1] ||
+                        (g.maze.acceptsSpecial(g.position(g.path[b])) &&
+                         possible[remaining - 1][b + 1]);
         for (int p = -1; p < length; ++p) {
             poll(g.control);
             const int trigger = nextBranch[p + 1];
@@ -243,7 +246,8 @@ std::vector<int> chooseBarriers(const Graph& g, int stages, Random& random) {
         std::vector<int> candidates, degreeTwo;
         const int first = std::max(previous + 2, nextBranch[previous + 1] + 1);
         for (int b = first; b < length; ++b)
-            if (possible[remaining - 1][b + 1]) {
+            if (g.maze.acceptsSpecial(g.position(g.path[b])) &&
+                possible[remaining - 1][b + 1]) {
                 candidates.push_back(b);
                 if (g.edges[g.path[b]].size() == 2)
                     degreeTwo.push_back(b);
@@ -347,7 +351,10 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
         if (!c.enabled)
             return {GenerationStatus::Success, base, {}};
         std::string error;
-        if (!validCounts(c, base.rows() * base.cols() - (base.start == base.goal ? 1 : 2), error))
+        int available = 0;
+        for (int i = 0; i < base.slotCount(); ++i)
+            available += base.acceptsSpecial(base.position(i));
+        if (!validCounts(c, available, error))
             return {GenerationStatus::InvalidInput, std::nullopt, error};
         if (!base.specials().empty())
             return {GenerationStatus::InvalidInput, std::nullopt,
@@ -382,15 +389,19 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
             int previous = -1;
             bool rejected = false;
             for (std::size_t stage = 0; stage < tasks.size(); ++stage) {
-                std::vector<int> candidates, deep;
+                std::vector<int> candidates, deep, otherFloor;
                 for (int v = 0; v < g.count; ++v)
                     if (g.pathIndex[v] < 0 && g.owner[v] > previous && g.owner[v] < cuts[stage] &&
-                        g.edges[v].size() == 1) {
+                        g.edges[v].size() == 1 && base.acceptsSpecial(g.position(v))) {
                         candidates.push_back(v);
                         if (g.branchDepth[v] >= 2)
                             deep.push_back(v);
+                        if (g.position(v).floor != g.position(g.path[cuts[stage]]).floor)
+                            otherFloor.push_back(v);
                     }
-                if (!deep.empty())
+                if (!otherFloor.empty())
+                    candidates = std::move(otherFloor);
+                else if (!deep.empty())
                     candidates = std::move(deep);
                 if (candidates.empty()) {
                     rejected = true;
@@ -410,28 +421,37 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
             for (int id = 0; id < c.portalPairs; ++id) {
                 std::vector<std::vector<int>> groups(g.count);
                 for (int v = 0; v < g.count; ++v)
-                    if (labels[v] >= 0 && !protectedCells[v] && g.position(v) != base.start &&
-                        g.position(v) != base.goal && !maze.cell(g.position(v)).special)
+                    if (labels[v] >= 0 && !protectedCells[v] && base.acceptsSpecial(g.position(v)) &&
+                        !maze.cell(g.position(v)).special)
                         groups[labels[v]].push_back(v);
-                std::vector<int> eligible;
+                std::vector<int> eligible, spanning;
                 for (int k = 0; k < g.count; ++k)
-                    if (groups[k].size() >= 2)
+                    if (groups[k].size() >= 2) {
                         eligible.push_back(k);
+                        if (g.position(groups[k].front()).floor != g.position(groups[k].back()).floor)
+                            spanning.push_back(k);
+                    }
                 if (eligible.empty()) {
                     rejected = true;
                     break;
                 }
+                if (!spanning.empty() && id % 2 == 0)
+                    eligible = std::move(spanning);
                 auto& pool = groups[eligible[random.pick(eligible.size())]];
                 const int first = pool[random.pick(pool.size())];
                 const auto distance = g.distances(first, blocked);
-                std::vector<int> second, far;
+                std::vector<int> second, far, otherFloor;
                 for (int v : pool)
                     if (v != first) {
                         second.push_back(v);
                         if (distance[v] >= 3)
                             far.push_back(v);
+                        if (g.position(v).floor != g.position(first).floor)
+                            otherFloor.push_back(v);
                     }
-                if (!far.empty())
+                if (!otherFloor.empty() && id % 2 == 0)
+                    second = std::move(otherFloor);
+                else if (!far.empty())
                     second = std::move(far);
                 const int last = second[random.pick(second.size())];
                 maze.setSpecial({SpecialKind::Portal, g.position(first), id});
@@ -441,7 +461,7 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
                 continue;
             std::vector<std::vector<int>> free(g.count);
             for (int v = 0; v < g.count; ++v)
-                if (labels[v] >= 0 && g.position(v) != base.start && g.position(v) != base.goal &&
+                if (labels[v] >= 0 && base.acceptsSpecial(g.position(v)) &&
                     !maze.cell(g.position(v)).special)
                     free[labels[v]].push_back(v);
             std::vector<int> regionOrder;

@@ -21,8 +21,10 @@ class AlgorithmComparePanel final : public QDialog {
     Q_OBJECT
   public:
     explicit AlgorithmComparePanel(std::optional<mazelab::Maze> maze, QWidget* parent = nullptr,
-                                   std::optional<mazelab::SearchState> initialState = std::nullopt);
+                                   std::optional<mazelab::SearchState> initialState = std::nullopt,
+                                   bool embedded = false);
     ~AlgorithmComparePanel() override;
+    void reject() override;
   private:
     void startComparison();
     void applyResult(mazelab::BenchmarkResult result);

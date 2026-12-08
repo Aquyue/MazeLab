@@ -191,6 +191,7 @@ GenerationPreviewWidget::GenerationPreviewWidget(QWidget* parent) : QWidget(pare
     mapsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mapsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     auto* mapsContent = new QWidget;
+    mapsContent->setObjectName("generationMapsContent");
     auto* columns = new QHBoxLayout(mapsContent);
     columns->setContentsMargins(0, 0, 0, 0);
     columns->setSpacing(14);
@@ -247,6 +248,10 @@ GenerationPreviewWidget::GenerationPreviewWidget(QWidget* parent) : QWidget(pare
         detailButtons_[s]->setCheckable(true);
         foot->addWidget(detailButtons_[s]);
         col->addLayout(foot);
+        adopt_[s] = new QPushButton("Use This Maze");
+        adopt_[s]->setObjectName(s ? "usePrimMaze" : "useKruskalMaze");
+        adopt_[s]->hide();
+        headingLayout->addWidget(adopt_[s]);
         details_[s] = new QDialog(this, Qt::Tool);
         details_[s]->setObjectName(s ? "primDetails" : "kruskalDetails");
         details_[s]->setWindowTitle(s ? "Prim | Details" : "Kruskal | Details");
@@ -332,7 +337,7 @@ GenerationPreviewWidget::GenerationPreviewWidget(QWidget* parent) : QWidget(pare
     speed_->setToolTip("4x playback. Playback speed does not measure algorithm speed.");
     speedLayout->addWidget(speed_);
     controlsLayout_->addWidget(speedHost);
-    skip_ = button("Skip", "generationSkip", "skip");
+    skip_ = button("Skip to End", "generationSkip", "skip");
     root->addWidget(controlsHost_);
     timer_ = new QTimer(this);
     timer_->setInterval(20);
@@ -352,6 +357,37 @@ GenerationPreviewWidget::GenerationPreviewWidget(QWidget* parent) : QWidget(pare
     select(0);
     refresh();
 }
+void GenerationPreviewWidget::setSingleTrack(int side) {
+    singleTrack_ = side;
+    for (int i = 0; i < 2; ++i) {
+        panels_[i]->setVisible(i == side);
+        radios_[i]->hide();
+    }
+    select(side);
+}
+
+void GenerationPreviewWidget::enableAdoption(std::function<void(int)> handler) {
+    for (int i = 0; i < 2; ++i) {
+        radios_[i]->hide();
+        adopt_[i]->show();
+        connect(adopt_[i], &QPushButton::clicked, this, [handler, i] { handler(i); });
+    }
+    refresh();
+}
+
+void GenerationPreviewWidget::setAdoptionEnabled(bool enabled) {
+    if (adoptionEnabled_ == enabled)
+        return;
+    adoptionEnabled_ = enabled;
+    refresh();
+}
+
+void GenerationPreviewWidget::suspend() {
+    pause();
+    for (auto* details : details_)
+        details->close();
+}
+
 void GenerationPreviewWidget::setFooterActions(QWidget* cancel, QWidget* use) {
     auto* actions = new QWidget;
     actions->setProperty("flowAlignEnd", true);
@@ -474,6 +510,8 @@ void GenerationPreviewWidget::refresh() {
     const bool events = mode_->currentIndex() == 1;
     for (int s = 0; s < 2; ++s) {
         auto& state = timeline_.states[s];
+        adopt_[s]->setEnabled(adoptionEnabled_ && preview && preview->tracks[s].result.maze &&
+                              preview->tracks[s].result.status == GenerationStatus::Success);
         maps_[s]->state = preview ? &state : nullptr;
         maps_[s]->finalMaze = nullptr;
         const StepEvent* event = preview && timeline_.positions[s]
@@ -590,7 +628,9 @@ void GenerationPreviewWidget::refresh() {
     const auto maximum = timeline_.maximum(events);
     QSignalBlocker block(slider_);
     slider_->setRange(0, static_cast<int>(maximum));
-    slider_->setValue(static_cast<int>(finalOnly_ ? maximum : timeline_.progress(events)));
+    const auto position = singleTrack_ >= 0 && !events
+                              ? timeline_.states[singleTrack_].accepted : timeline_.progress(events);
+    slider_->setValue(static_cast<int>(finalOnly_ ? maximum : position));
     progress_->setText(
         events
             ? QString("K %1 / P %2 events").arg(timeline_.positions[0]).arg(timeline_.positions[1])
@@ -598,6 +638,11 @@ void GenerationPreviewWidget::refresh() {
                   .arg(timeline_.states[0].accepted)
                   .arg(timeline_.states[1].accepted)
                   .arg(timeline_.maximum(false)));
+    if (singleTrack_ >= 0) {
+        const auto side = singleTrack_;
+        progress_->setText(events ? QString("%1 / %2 events").arg(timeline_.positions[side]).arg(maximum)
+                                  : QString("%1 / %2 edges").arg(position).arg(maximum));
+    }
     progress_->setToolTip(QString("Real events: K %1 / %2; P %3 / %4")
                               .arg(timeline_.positions[0])
                               .arg(preview ? preview->tracks[0].events.size() : 0)

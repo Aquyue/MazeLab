@@ -180,17 +180,17 @@ class IMazeGenerator {
 // 生成器共用的配置检查：尺寸、起终点必须合法，否则返回带说明的 InvalidInput。
 inline bool validateGenerateConfig(const GenerateConfig& config, std::string& error) {
     if (config.rows < 1 || config.rows > 60 || config.cols < 1 || config.cols > 60) {
-        error = "rows/cols 必须位于 1..60";
+        error = "Rows and columns must be between 1 and 60.";
         return false;
     }
-    if (config.start.row < 0 || config.start.row >= config.rows || config.start.col < 0 ||
+    if (config.start.floor != 0 || config.start.row < 0 || config.start.row >= config.rows || config.start.col < 0 ||
         config.start.col >= config.cols) {
-        error = "start 越界";
+        error = "The start cell is outside the maze.";
         return false;
     }
-    if (config.goal && (config.goal->row < 0 || config.goal->row >= config.rows ||
+    if (config.goal && (config.goal->floor != 0 || config.goal->row < 0 || config.goal->row >= config.rows ||
                         config.goal->col < 0 || config.goal->col >= config.cols)) {
-        error = "goal 越界";
+        error = "The goal cell is outside the maze.";
         return false;
     }
     if (config.algorithm != GenerateAlgorithm::Kruskal &&

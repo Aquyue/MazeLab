@@ -24,6 +24,10 @@ WorkflowResult MazeWorkflow::generate(const WorkflowConfig& config, RunControl& 
     return finishBase(GenerationService::generateBase(config.generation, control, std::move(sink)),
                       config.mechanics, control);
 }
+WorkflowResult MazeWorkflow::generateFourFloors(const WorkflowConfig& config, RunControl& control) {
+    return finishBase(GenerationService::generateFourFloors(config.generation, control),
+                      config.mechanics, control);
+}
 WorkflowResult MazeWorkflow::finishBase(GenerateResult generated, const MechanicsConfig& mechanics,
                                         RunControl& control) {
     WorkflowResult result;

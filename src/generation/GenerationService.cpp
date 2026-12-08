@@ -4,61 +4,68 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <queue>
 #include <numeric>
+#include <random>
+#include <tuple>
 #include <vector>
 namespace mazelab {
 namespace {
 double deadEndRatioOf(const Maze& maze) {
     std::size_t deadEnds = 0;
     std::size_t total = 0;
-    for (int r = 0; r < maze.rows(); ++r)
-        for (int c = 0; c < maze.cols(); ++c) {
+    for (int slot = 0; slot < maze.slotCount(); ++slot) {
+        const auto p = maze.position(slot);
+        if (maze.contains(p)) {
             ++total;
-            if (maze.openNeighbors(Position{r, c}).size() == 1)
+            if (maze.openNeighbors(p).size() == 1)
                 ++deadEnds;
         }
+    }
     if (total == 0)
         return 0.0;
     return static_cast<double>(deadEnds) / static_cast<double>(total);
 }
 
-// 基础模型自己的网格最短步数，只用于形态统计，不调用搜索模块。
-std::size_t baseDistanceOf(const Maze& maze) {
-    if (maze.start == maze.goal)
-        return 0;
-    std::vector<int> distance(
-        static_cast<std::size_t>(maze.rows()) * static_cast<std::size_t>(maze.cols()), -1);
-    std::queue<Position> queue;
-    queue.push(maze.start);
-    distance[static_cast<std::size_t>(maze.start.row) * static_cast<std::size_t>(maze.cols()) +
-             static_cast<std::size_t>(maze.start.col)] = 0;
-    while (!queue.empty()) {
-        const Position here = queue.front();
-        queue.pop();
-        const int current =
-            distance[static_cast<std::size_t>(here.row) * static_cast<std::size_t>(maze.cols()) +
-                     static_cast<std::size_t>(here.col)];
+std::vector<Position> basePath(const Maze& maze, Position start, Position goal) {
+    std::vector<int> parent(maze.slotCount(), -1);
+    std::vector<Position> queue{start};
+    parent[maze.index(start)] = maze.index(start);
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        const auto here = queue[i];
+        if (here == goal) {
+            std::vector<Position> path{goal};
+            for (auto p = goal; p != start;) {
+                p = maze.position(parent[maze.index(p)]);
+                path.push_back(p);
+            }
+            std::reverse(path.begin(), path.end());
+            return path;
+        }
         for (const Position next : maze.openNeighbors(here)) {
-            const std::size_t index =
-                static_cast<std::size_t>(next.row) * static_cast<std::size_t>(maze.cols()) +
-                static_cast<std::size_t>(next.col);
-            if (distance[index] >= 0)
+            const auto index = maze.index(next);
+            if (parent[index] >= 0)
                 continue;
-            distance[index] = current + 1;
-            if (next == maze.goal)
-                return static_cast<std::size_t>(current + 1);
-            queue.push(next);
+            parent[index] = maze.index(here);
+            queue.push_back(next);
         }
     }
-    return 0;
+    return {};
+}
+
+auto pathScore(const Maze& maze) {
+    auto path = basePath(maze, maze.start, maze.goal);
+    int climbs = 0;
+    for (std::size_t i = 1; i < path.size(); ++i)
+        climbs += path[i - 1].floor != path[i].floor;
+    return std::make_pair(climbs, path.size());
 }
 
 void fillShapeMetrics(GenerateResult& result) {
     if (!result.maze)
         return;
     result.metrics.deadEndRatio = deadEndRatioOf(*result.maze);
-    result.metrics.baseDistance = baseDistanceOf(*result.maze);
+    const auto distance = pathScore(*result.maze).second;
+    result.metrics.baseDistance = distance ? distance - 1 : 0;
 }
 
 const IMazeGenerator& generatorFor(GenerateAlgorithm a) {
@@ -67,7 +74,173 @@ const IMazeGenerator& generatorFor(GenerateAlgorithm a) {
     return a == GenerateAlgorithm::Prim ? static_cast<const IMazeGenerator&>(prim)
                                         : static_cast<const IMazeGenerator&>(kruskal);
 }
+
+bool reserveStair(Maze& maze, const StairConnection& stair) {
+    const Position a = stair.lowerShaft(), b = stair.upperShaft();
+    for (auto p : {stair.lower, stair.upper, a, b})
+        if (!maze.contains(p) || maze.stairAt(p))
+            return false;
+    for (auto pair : {std::make_pair(a, stair.lower), std::make_pair(b, stair.upper)}) {
+        const auto [shaft, landing] = pair;
+        if (shaft == maze.start || shaft == maze.goal)
+            return false;
+        const auto branch = maze.openNeighbors(shaft);
+        if (branch.size() != 1 || maze.stairAt(branch.front()) ||
+            (branch.front() == landing && maze.openNeighbors(landing).size() < 2))
+            return false;
+    }
+    for (auto p : {a, b})
+        maze.closePassage(p, maze.openNeighbors(p).front());
+    return true;
+}
+
+bool connectFloors(Maze& maze, int floor, bool extra, std::mt19937& rng, RunControl& control) {
+    std::vector<StairConnection> candidates;
+    for (int row = 0; row < maze.rows(); ++row)
+        for (int col = 0; col < maze.cols(); ++col)
+            for (auto d : directions) {
+                const Position lower{row, col, floor};
+                auto upper = adjacent(lower, d);
+                ++upper.floor;
+                if (maze.inBounds(upper))
+                    candidates.push_back({lower, upper});
+            }
+    std::shuffle(candidates.begin(), candidates.end(), rng);
+    std::optional<Maze> best;
+    std::pair<int, std::size_t> score{-1, 0};
+    int proposals = 0;
+    for (const auto& stair : candidates) {
+        if (control.cancelled() || control.timedOut())
+            return false;
+        // Rule out occupied footprints and non-leaves before copying the floor graph.
+        const auto lowerShaft = stair.lowerShaft(), upperShaft = stair.upperShaft();
+        if (!maze.acceptsSpecial(lowerShaft) || !maze.acceptsSpecial(upperShaft) ||
+            maze.stairAt(stair.lower) || maze.stairAt(stair.upper) ||
+            maze.openNeighbors(lowerShaft).size() != 1 || maze.openNeighbors(upperShaft).size() != 1)
+            continue;
+        Maze proposed = maze;
+        if (!reserveStair(proposed, stair))
+            continue;
+        const auto cycle = basePath(proposed, stair.lower, stair.upper);
+        proposed.addStair(stair);
+        if (cycle.empty()) {
+            maze = std::move(proposed);
+            return true;
+        }
+        std::vector<std::pair<Position, Position>> cuts;
+        for (std::size_t i = 1; i < cycle.size(); ++i) {
+            const auto a = cycle[i - 1], b = cycle[i];
+            if (a.floor == b.floor && !proposed.stairAt(a) && !proposed.stairAt(b))
+                cuts.emplace_back(a, b);
+        }
+        if (cuts.empty())
+            continue;
+        std::shuffle(cuts.begin(), cuts.end(), rng);
+        for (std::size_t i = 0; i < std::min<std::size_t>(cuts.size(), 10); ++i) {
+            const auto [a, b] = cuts[i];
+            proposed.closePassage(a, b);
+            const auto ranking = pathScore(proposed);
+            if (ranking > score) {
+                best = proposed;
+                score = ranking;
+            }
+            proposed.openPassage(a, b);
+        }
+        if (++proposals >= (extra ? 12 : 1))
+            break;
+    }
+    if (!best)
+        return false;
+    maze = std::move(*best);
+    return true;
+}
 } // namespace
+
+GenerateResult GenerationService::generateFourFloors(const GenerateConfig& config,
+                                                     RunControl& control) try {
+    const auto started = std::chrono::steady_clock::now();
+    GenerateResult result;
+    result.actualConfig = config;
+    if (!validateGenerateConfig(config, result.message) || config.rows > 30 || config.cols > 30) {
+        result.status = GenerationStatus::InvalidInput;
+        if (result.message.empty())
+            result.message = "Four-floor mazes support at most 30 rows and 30 columns.";
+        return result;
+    }
+    std::tuple<bool, int, int, std::size_t> bestScore{false, -1, 0, 0};
+    for (int attempt = 0; attempt < 24 && !control.cancelled() && !control.timedOut(); ++attempt) {
+        Maze maze(config.rows, config.cols, 4);
+        maze.seed = config.seed;
+        maze.generator = toString(config.algorithm);
+        maze.id = "four-floor-" + maze.generator + "-" + std::to_string(config.seed);
+        maze.start = config.start;
+        if (config.goal)
+            maze.goal = {config.goal->row, config.goal->col, 3};
+        auto layer = config;
+        layer.difficulty = Difficulty::Custom;
+        const auto seed = config.seed + static_cast<std::uint32_t>(attempt) * 0x85EBCA6Bu;
+        std::mt19937 rng(seed);
+        for (int floor = 0; floor < maze.floors(); ++floor) {
+            layer.seed = seed + static_cast<std::uint32_t>(floor) * 0x9E3779B9u;
+            auto part = generateBase(layer, control);
+            if (part.status != GenerationStatus::Success)
+                return part;
+            for (int row = 0; row < maze.rows(); ++row)
+                for (int col = 0; col < maze.cols(); ++col)
+                    maze.setWalls({row, col, floor}, part.maze->cell({row, col}).walls);
+        }
+        bool connected = true;
+        for (int floor = 0; floor < maze.floors() - 1 && connected; ++floor)
+            connected = connectFloors(maze, floor, false, rng, control);
+        if (!connected)
+            continue;
+        const int targetPerPair = std::clamp(maze.rows() * maze.cols() / 90 + 2, 2, 4);
+        int pairsWithExtras = 0;
+        for (int round = 1; round < targetPerPair; ++round)
+            for (int floor = 0; floor < maze.floors() - 1; ++floor)
+                if (connectFloors(maze, floor, true, rng, control) && round == 1)
+                    ++pairsWithExtras;
+        if (!maze.validateBase())
+            continue;
+        const auto [climbs, length] = pathScore(maze);
+        const auto score = std::make_tuple(climbs >= 5, pairsWithExtras, climbs, length);
+        if (score > bestScore) {
+            bestScore = score;
+            result.maze = std::move(maze);
+        }
+        if ((climbs >= 5 && pairsWithExtras == 3) || attempt >= 7)
+            break;
+    }
+    if (control.cancelled() || control.timedOut()) {
+        result.status = control.cancelled() ? GenerationStatus::Cancelled
+                                            : GenerationStatus::ResourceLimit;
+        result.message = control.cancelled() ? "Generation cancelled." : "Generation timed out.";
+        result.maze.reset();
+    } else if (!result.maze) {
+        result.status = GenerationStatus::LayoutUnsolvable;
+        result.message = "No legal stair layout fits these dimensions. Increase the map size.";
+    } else {
+        result.status = GenerationStatus::Success;
+        result.metrics.vertices = result.maze->slotCount() - 2 * result.maze->stairs().size();
+        result.metrics.acceptedEdges = result.metrics.vertices - 1;
+        fillShapeMetrics(result);
+    }
+    result.totalElapsedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now() - started).count();
+    return result;
+} catch (const std::bad_alloc&) {
+    GenerateResult result;
+    result.actualConfig = config;
+    result.status = GenerationStatus::ResourceLimit;
+    result.message = "Maze allocation failed.";
+    return result;
+} catch (const std::exception& error) {
+    GenerateResult result;
+    result.actualConfig = config;
+    result.status = GenerationStatus::InternalError;
+    result.message = error.what();
+    return result;
+}
 GenerateResult GenerationService::generateBase(const GenerateConfig& config, RunControl& control,
                                                StepSink sink) {
     const auto started = std::chrono::steady_clock::now();

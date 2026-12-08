@@ -59,6 +59,100 @@ int main(int argc, char** argv) {
                     }
                 }
         });
+        check("four-floor perfect mazes, reversible stairs and global searches", [] {
+            for (auto a : {GenerateAlgorithm::Kruskal, GenerateAlgorithm::Prim}) {
+                for (int size : {10, 30}) {
+                    auto config = custom(size, a, a == GenerateAlgorithm::Prim ? 1234u : 42u);
+                    config.comparisonMode = ComparisonMode::Effect;
+                    RunControl control;
+                    auto base = GenerationService::generateFourFloors(config, control);
+                    CHECK(base.maze && base.status == GenerationStatus::Success);
+                    const auto& maze = *base.maze;
+                    CHECK(maze.validateBase() && maze.floors() == 4);
+                    CHECK(maze.start.floor == 0 && maze.goal.floor == 3);
+                    std::array<int, 3> stairsPerPair{};
+                    std::set<Position> footprint;
+                    for (const auto& stair : maze.stairs()) {
+                        ++stairsPerPair[stair.lower.floor];
+                        CHECK(!maze.contains(stair.lowerShaft()) && !maze.contains(stair.upperShaft()));
+                        for (auto p : {stair.lower, stair.upper, stair.lowerShaft(), stair.upperShaft()}) {
+                            CHECK(footprint.insert(p).second);
+                            CHECK(!maze.acceptsSpecial(p));
+                        }
+                        const SearchState before{stair.lower, 3, 7};
+                        const auto up = StateTransition::tryMove(maze, before, stair.ascent());
+                        CHECK(up && up->stair && up->cost == 3 && !up->teleported);
+                        CHECK(up->after.pos == stair.upper);
+                        const auto down = StateTransition::tryMove(maze, up->after, opposite(stair.ascent()));
+                        CHECK(down && down->after == before && down->cost == 3);
+                    }
+                    for (int count : stairsPerPair)
+                        CHECK(count >= 2);
+                    int nodes = 0, directedEdges = 0;
+                    for (int i = 0; i < maze.slotCount(); ++i) {
+                        const auto p = maze.position(i);
+                        CHECK(maze.index(p) == i);
+                        if (maze.contains(p)) {
+                            ++nodes;
+                            directedEdges += static_cast<int>(maze.openNeighbors(p).size());
+                        }
+                    }
+                    CHECK(nodes == maze.slotCount() - 2 * static_cast<int>(maze.stairs().size()));
+                    CHECK(directedEdges == 2 * (nodes - 1));
+                    const auto bfs = solve(maze, SolveAlgorithm::BfsIterative);
+                    CHECK(PathUtils::validate(maze, bfs));
+                    const auto climbs = std::count_if(bfs.moves.begin(), bfs.moves.end(),
+                                                     [](const Move& m) { return m.stair; });
+                    CHECK(climbs >= 5 && bfs.totalCost == static_cast<std::int64_t>(bfs.steps) + 2 * climbs);
+                    for (auto algorithm : algorithms) {
+                        auto result = solve(maze, algorithm);
+                        if (size == 30 && result.status == SearchStatus::ResourceLimit) {
+                            CHECK(algorithm == SolveAlgorithm::DfsRecursive);
+                            CHECK(result.message.find("maxRecursionDepth") != std::string::npos);
+                            continue;
+                        }
+                        CHECK(PathUtils::validate(maze, result));
+                        CHECK(result.moves == bfs.moves);
+                    }
+                    control = RunControl{};
+                    auto duplicate = GenerationService::generateFourFloors(config, control);
+                    const auto serialized = MazeIO::serialize(maze);
+                    auto decoded = MazeIO::parse(serialized);
+                    CHECK(duplicate.maze && decoded && decoded.maze->validateBase());
+                    CHECK(MazeIO::serialize(*duplicate.maze) == serialized);
+                    CHECK(MazeIO::serialize(*decoded.maze) == serialized);
+                }
+            }
+            RunControl control;
+            CHECK(!GenerationService::generateFourFloors(custom(1, GenerateAlgorithm::Prim), control).maze);
+            CHECK(GenerationService::generateFourFloors(custom(31, GenerateAlgorithm::Prim), control).status ==
+                  GenerationStatus::InvalidInput);
+        });
+        check("four-floor staged controls, cross-floor portals and capped replay", [] {
+            WorkflowConfig config;
+            config.generation = custom(16, GenerateAlgorithm::Prim, 20);
+            config.mechanics.enabled = true;
+            RunControl control;
+            auto flow = MazeWorkflow::generateFourFloors(config, control);
+            CHECK(flow.maze && SpecialLayout::validateProgression(*flow.maze));
+            const auto& maze = *flow.maze;
+            bool crossFloorPortal = false;
+            for (const auto& item : maze.specials()) {
+                CHECK(maze.acceptsSpecial(item.at));
+                if (item.kind == SpecialKind::Portal) {
+                    const auto pair = maze.portalPartner(item.at, item.id);
+                    CHECK(pair);
+                    crossFloorPortal |= pair->floor != item.at.floor;
+                }
+            }
+            CHECK(crossFloorPortal);
+            CHECK(stateId({{0, 0, 1}, 0, 0}) != stateId({{0, 0, 0}, 0, 0}));
+            control = RunControl{};
+            control.limits.maxTraceEvents = 15;
+            auto result = SearchService::solve(maze, {SolveAlgorithm::AStar, {}}, control,
+                                              [](const StepEvent&) {});
+            CHECK(result.metrics.traceTruncated && PathUtils::validate(maze, result));
+        });
         check("SharedWeights identical MST across dimensions, seeds and start positions", [] {
             for (int size : {1, 2, 10, 30, 60})
                 for (auto seed : {0u, 42u, 43u}) {

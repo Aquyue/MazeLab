@@ -17,6 +17,10 @@ class GenerationPreviewWidget final : public QWidget {
     Q_OBJECT
   public:
     explicit GenerationPreviewWidget(QWidget* parent = nullptr);
+    void setSingleTrack(int side);
+    void enableAdoption(std::function<void(int)> handler);
+    void setAdoptionEnabled(bool enabled);
+    void suspend();
     void setFooterActions(QWidget* cancel, QWidget* use);
     void load(std::shared_ptr<const mazelab::GenerationPreview>);
     void invalidate();
@@ -52,6 +56,7 @@ class GenerationPreviewWidget final : public QWidget {
     GenerationStructureView* graphs_[2];
     QDialog* details_[2];
     QPushButton* detailButtons_[2];
+    QPushButton* adopt_[2]{};
     QWidget* controlsHost_;
     GenerationFlowLayout* controlsLayout_;
     QPushButton *play_, *step_, *reset_, *skip_;
@@ -60,5 +65,6 @@ class GenerationPreviewWidget final : public QWidget {
     QLabel* progress_;
     QTimer* timer_;
     bool singleStep_ = false, finalOnly_ = false;
-    int selected_ = 0;
+    int selected_ = 0, singleTrack_ = -1;
+    bool adoptionEnabled_ = true;
 };

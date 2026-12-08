@@ -426,26 +426,29 @@ bool requireInt(const JsonValue& value, const std::string& path, std::int64_t lo
     return true;
 }
 
-bool requirePosition(const JsonValue& value, const std::string& path, int rows, int cols,
+bool requirePosition(const JsonValue& value, const std::string& path, const Maze& maze,
                      Position& out, std::string& error) {
     if (!requireArray(value, path, error))
         return false;
-    if (value.items.size() != 2) {
-        error = path + " 必须是两个整数的 [row, col]";
+    const bool multi = maze.floors() > 1;
+    if (value.items.size() != (multi ? 3 : 2)) {
+        error = path + (multi ? " expected [row, col, floor]" : " 必须是两个整数的 [row, col]");
         return false;
     }
-    std::int64_t row = 0, col = 0;
+    std::int64_t row = 0, col = 0, floor = 0;
     constexpr std::int64_t kMin = std::numeric_limits<std::int64_t>::min();
     constexpr std::int64_t kMax = std::numeric_limits<std::int64_t>::max();
     if (!requireInt(value.items[0], path + "[0]", kMin, kMax, row, error))
         return false;
     if (!requireInt(value.items[1], path + "[1]", kMin, kMax, col, error))
         return false;
-    if (row < 0 || row >= rows || col < 0 || col >= cols) {
+    if (multi && !requireInt(value.items[2], path + "[2]", 0, maze.floors() - 1, floor, error))
+        return false;
+    if (row < 0 || row >= maze.rows() || col < 0 || col >= maze.cols()) {
         error = path + " 越界";
         return false;
     }
-    out = Position{static_cast<int>(row), static_cast<int>(col)};
+    out = Position{static_cast<int>(row), static_cast<int>(col), static_cast<int>(floor)};
     return true;
 }
 
@@ -533,8 +536,9 @@ LoadResult fail(LoadResult result, const std::string& code, const std::string& m
     return result;
 }
 
-bool decodeWalls(const JsonValue& root, const std::string& base, int rows, int cols, Maze& maze,
+bool decodeWalls(const JsonValue& root, const std::string& base, Maze& maze, int floor,
                  std::string& error) {
+    const int rows = maze.rows(), cols = maze.cols();
     const JsonValue* walls = requireMember(root, base, "walls", error);
     if (walls == nullptr)
         return false;
@@ -561,7 +565,35 @@ bool decodeWalls(const JsonValue& root, const std::string& base, int rows, int c
             if (!requireInt(line.items[static_cast<std::size_t>(c)], cellPath.str(), 0, 15, value,
                             error))
                 return false;
-            maze.setWalls(Position{r, c}, static_cast<std::uint8_t>(value));
+            maze.setWalls(Position{r, c, floor}, static_cast<std::uint8_t>(value));
+        }
+    }
+    return true;
+}
+
+bool decodeStairs(const JsonValue& root, Maze& maze, std::string& error) {
+    const auto* stairs = requireMember(root, "maze", "stairs", error);
+    if (!stairs || !requireArray(*stairs, "maze.stairs", error))
+        return false;
+    for (std::size_t i = 0; i < stairs->items.size(); ++i) {
+        const auto path = "maze.stairs[" + std::to_string(i) + "]";
+        const auto& entry = stairs->items[i];
+        std::int64_t id;
+        StairConnection stair;
+        if (!requireObject(entry, path, error))
+            return false;
+        const auto* number = requireMember(entry, path, "id", error);
+        const auto* lower = requireMember(entry, path, "lower", error);
+        const auto* upper = requireMember(entry, path, "upper", error);
+        if (!number || !lower || !upper || !requireInt(*number, path + ".id", i, i, id, error) ||
+            !requirePosition(*lower, path + ".lower", maze, stair.lower, error) ||
+            !requirePosition(*upper, path + ".upper", maze, stair.upper, error))
+            return false;
+        try {
+            maze.addStair(stair);
+        } catch (const std::exception& ex) {
+            error = path + ": " + ex.what();
+            return false;
         }
     }
     return true;
@@ -594,7 +626,7 @@ bool decodeSpecials(const JsonValue& root, const std::string& base, Maze& maze,
         const JsonValue* atValue = requireMember(item, itemPath.str(), "at", error);
         if (atValue == nullptr)
             return false;
-        if (!requirePosition(*atValue, childPath(itemPath.str(), "at"), maze.rows(), maze.cols(),
+        if (!requirePosition(*atValue, childPath(itemPath.str(), "at"), maze,
                              element.at, error))
             return false;
         if (element.kind == SpecialKind::Trap) {
@@ -647,9 +679,17 @@ LoadResult MazeIO::parse(const std::string& text, const std::string& originPath)
     constexpr std::int64_t kMaxInt = std::numeric_limits<std::int64_t>::max();
     if (!requireInt(*version, childPath(base, "schemaVersion"), 0, kMaxInt, schemaVersion, error))
         return fail(result, "SchemaError", error);
-    if (schemaVersion != 1)
+    if (schemaVersion != 1 && schemaVersion != 2)
         return fail(result, "SchemaError",
-                    "不支持的 schemaVersion " + std::to_string(schemaVersion) + "，只接受 1");
+                    "不支持的 schemaVersion " + std::to_string(schemaVersion));
+    const bool multi = schemaVersion == 2;
+    std::int64_t floors = 1;
+    if (multi) {
+        const auto* value = requireMember(root, base, "floors", error);
+        if (!value || !requireInt(*value, "maze.floors", 4, 4, floors, error))
+            return fail(result, "SchemaError", error);
+    }
+    const int limit = multi ? 30 : 60;
 
     std::string id;
     const JsonValue* idValue = requireMember(root, base, "id", error);
@@ -659,11 +699,11 @@ LoadResult MazeIO::parse(const std::string& text, const std::string& originPath)
     std::int64_t rows = 0, cols = 0, seed = 0;
     const JsonValue* rowsValue = requireMember(root, base, "rows", error);
     if (rowsValue == nullptr ||
-        !requireInt(*rowsValue, childPath(base, "rows"), 1, 60, rows, error))
+        !requireInt(*rowsValue, childPath(base, "rows"), 1, limit, rows, error))
         return fail(result, "SchemaError", error);
     const JsonValue* colsValue = requireMember(root, base, "cols", error);
     if (colsValue == nullptr ||
-        !requireInt(*colsValue, childPath(base, "cols"), 1, 60, cols, error))
+        !requireInt(*colsValue, childPath(base, "cols"), 1, limit, cols, error))
         return fail(result, "SchemaError", error);
     const JsonValue* seedValue = requireMember(root, base, "seed", error);
     if (seedValue == nullptr ||
@@ -678,7 +718,7 @@ LoadResult MazeIO::parse(const std::string& text, const std::string& originPath)
     if (!requireGenerator(generator, error))
         return fail(result, "SchemaError", error);
 
-    Maze maze(static_cast<int>(rows), static_cast<int>(cols));
+    Maze maze(static_cast<int>(rows), static_cast<int>(cols), static_cast<int>(floors));
     maze.id = id;
     maze.seed = static_cast<std::uint32_t>(seed);
     maze.generator = generator;
@@ -686,18 +726,32 @@ LoadResult MazeIO::parse(const std::string& text, const std::string& originPath)
     Position start, goal;
     const JsonValue* startValue = requireMember(root, base, "start", error);
     if (startValue == nullptr ||
-        !requirePosition(*startValue, childPath(base, "start"), maze.rows(), maze.cols(), start,
+        !requirePosition(*startValue, childPath(base, "start"), maze, start,
                          error))
         return fail(result, "SchemaError", error);
     const JsonValue* goalValue = requireMember(root, base, "goal", error);
     if (goalValue == nullptr ||
-        !requirePosition(*goalValue, childPath(base, "goal"), maze.rows(), maze.cols(), goal,
+        !requirePosition(*goalValue, childPath(base, "goal"), maze, goal,
                          error))
         return fail(result, "SchemaError", error);
     maze.start = start;
     maze.goal = goal;
 
-    if (!decodeWalls(root, base, maze.rows(), maze.cols(), maze, error))
+    if (multi) {
+        const auto* layers = requireMember(root, base, "layers", error);
+        if (!layers || !requireArray(*layers, "maze.layers", error))
+            return fail(result, "SchemaError", error);
+        if (layers->items.size() != static_cast<std::size_t>(floors))
+            return fail(result, "SchemaError", "maze.layers must contain four layers");
+        for (int floor = 0; floor < floors; ++floor) {
+            const auto path = "maze.layers[" + std::to_string(floor) + "]";
+            const auto& layer = layers->items[floor];
+            if (!requireObject(layer, path, error) || !decodeWalls(layer, path, maze, floor, error))
+                return fail(result, "SchemaError", error);
+        }
+        if (!decodeStairs(root, maze, error))
+            return fail(result, "SchemaError", error);
+    } else if (!decodeWalls(root, base, maze, 0, error))
         return fail(result, "SchemaError", error);
     if (!decodeSpecials(root, base, maze, error))
         return fail(result, "SchemaError", error);
@@ -718,26 +772,52 @@ LoadResult MazeIO::parse(const std::string& text, const std::string& originPath)
 
 std::string MazeIO::serialize(const Maze& maze) {
     std::ostringstream out;
+    const bool multi = maze.floors() > 1;
+    auto position = [&](Position p) {
+        out << '[' << p.row << ", " << p.col;
+        if (multi)
+            out << ", " << p.floor;
+        out << ']';
+    };
     out << "{\n";
-    out << "  \"schemaVersion\": 1,\n";
+    out << "  \"schemaVersion\": " << (multi ? 2 : 1) << ",\n";
     out << "  \"id\": " << escapeJson(maze.id) << ",\n";
     out << "  \"rows\": " << maze.rows() << ",\n";
     out << "  \"cols\": " << maze.cols() << ",\n";
     out << "  \"seed\": " << maze.seed << ",\n";
     out << "  \"generator\": " << escapeJson(maze.generator) << ",\n";
-    out << "  \"start\": [" << maze.start.row << ", " << maze.start.col << "],\n";
-    out << "  \"goal\": [" << maze.goal.row << ", " << maze.goal.col << "],\n";
-    out << "  \"walls\": [\n";
-    for (int r = 0; r < maze.rows(); ++r) {
-        out << "    [";
-        for (int c = 0; c < maze.cols(); ++c) {
-            if (c > 0)
-                out << ", ";
-            out << static_cast<unsigned>(maze.cell(Position{r, c}).walls);
+    out << "  \"start\": ";
+    position(maze.start);
+    out << ",\n  \"goal\": ";
+    position(maze.goal);
+    out << ",\n";
+    if (multi)
+        out << "  \"floors\": " << maze.floors() << ",\n  \"layers\": [\n";
+    for (int floor = 0; floor < maze.floors(); ++floor) {
+        out << (multi ? "    {\"walls\": [\n" : "  \"walls\": [\n");
+        for (int r = 0; r < maze.rows(); ++r) {
+            out << (multi ? "      [" : "    [");
+            for (int c = 0; c < maze.cols(); ++c) {
+                if (c > 0)
+                    out << ", ";
+                out << static_cast<unsigned>(maze.cell(Position{r, c, floor}).walls);
+            }
+            out << "]" << (r + 1 == maze.rows() ? "\n" : ",\n");
         }
-        out << "]" << (r + 1 == maze.rows() ? "\n" : ",\n");
+        out << (multi ? (floor + 1 == maze.floors() ? "    ]}\n" : "    ]},\n") : "  ],\n");
     }
-    out << "  ],\n";
+    if (multi) {
+        out << "  ],\n  \"stairs\": [\n";
+        for (std::size_t i = 0; i < maze.stairs().size(); ++i) {
+            const auto& stair = maze.stairs()[i];
+            out << "    {\"id\": " << i << ", \"lower\": ";
+            position(stair.lower);
+            out << ", \"upper\": ";
+            position(stair.upper);
+            out << (i + 1 == maze.stairs().size() ? "}\n" : "},\n");
+        }
+        out << "  ],\n";
+    }
     const auto specials = maze.specials();
     if (specials.empty()) {
         out << "  \"specials\": []\n";
@@ -745,8 +825,8 @@ std::string MazeIO::serialize(const Maze& maze) {
         out << "  \"specials\": [\n";
         for (std::size_t i = 0; i < specials.size(); ++i) {
             const SpecialElement& element = specials[i];
-            out << "    {\"kind\": \"" << kindName(element.kind) << "\", \"at\": ["
-                << element.at.row << ", " << element.at.col << "]";
+            out << "    {\"kind\": \"" << kindName(element.kind) << "\", \"at\": ";
+            position(element.at);
             if (element.kind == SpecialKind::Trap)
                 out << ", \"penalty\": " << element.penalty;
             else

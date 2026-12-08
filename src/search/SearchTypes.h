@@ -21,14 +21,17 @@ struct SearchState {
 struct SearchStateHash {
     std::size_t operator()(const SearchState& s) const {
         std::size_t h = std::hash<int>{}(s.pos.row);
-        for (auto v : {static_cast<std::uint32_t>(s.pos.col), s.keysMask, s.switchesMask})
+        for (auto v : {static_cast<std::uint32_t>(s.pos.col),
+                       static_cast<std::uint32_t>(s.pos.floor), s.keysMask, s.switchesMask})
             h ^= std::hash<std::uint32_t>{}(v) + 0x9e3779b9u + (h << 6) + (h >> 2);
         return h;
     }
 };
 inline std::uint64_t stateId(const SearchState& s) {
-    return ((static_cast<std::uint64_t>(s.keysMask) * 16 + s.switchesMask) * 60 + s.pos.row) * 60 +
-           s.pos.col;
+    const auto planar =
+        ((static_cast<std::uint64_t>(s.keysMask) * 16 + s.switchesMask) * 60 + s.pos.row) * 60 +
+        s.pos.col;
+    return (static_cast<std::uint64_t>(s.pos.floor) << 20) + planar;
 }
 struct Move {
     SearchState from;
@@ -36,10 +39,11 @@ struct Move {
     SearchState after;
     int cost = 1;
     bool teleported = false;
+    bool stair = false;
 };
 inline bool operator==(const Move& a, const Move& b) {
     return a.from == b.from && a.entered == b.entered && a.after == b.after && a.cost == b.cost &&
-           a.teleported == b.teleported;
+           a.teleported == b.teleported && a.stair == b.stair;
 }
 enum class SolveAlgorithm { BfsIterative, BfsRecursive, DfsIterative, DfsRecursive, AStar };
 enum class SearchStatus { Success, NoPath, InvalidInput, Cancelled, ResourceLimit, InternalError };

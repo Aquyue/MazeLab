@@ -48,6 +48,10 @@ if(TARGET Qt6::Widgets)
         src/gui/main.cpp
         src/gui/MainWindow.cpp
         src/gui/MainWindow.h
+        src/gui/MazeSetup.cpp
+        src/gui/MazeSetup.h
+        src/gui/ExplorerBridge.cpp
+        src/gui/ExplorerBridge.h
         src/gui/GenerationStructureView.cpp
         src/gui/GenerationStructureView.h
         src/gui/GenerationFlowLayout.cpp
@@ -146,6 +150,11 @@ if(BUILD_TESTING AND TARGET Qt6::Widgets AND TARGET Qt6::Test)
     target_link_libraries(test_gui PRIVATE MazeLabServices MazeReplay Qt6::Widgets Qt6::Test)
     target_compile_definitions(test_gui PRIVATE MAZELAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
         MAZELAB_CAPTURE_DIR="${CMAKE_CURRENT_BINARY_DIR}/gui-checks")
+    add_executable(test_explorer tests/test_explorer.cpp src/gui/ExplorerBridge.cpp)
+    target_include_directories(test_explorer PRIVATE src tests)
+    target_link_libraries(test_explorer PRIVATE MazeLabServices Qt6::Gui)
+    target_compile_definitions(test_explorer PRIVATE MAZELAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME test_explorer COMMAND test_explorer)
     add_test(NAME test_gui COMMAND test_gui -platform offscreen)
     set_tests_properties(test_gui PROPERTIES TIMEOUT 90
         ENVIRONMENT "QT_PLUGIN_PATH=${Qt6_DIR}/../../../plugins")

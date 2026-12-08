@@ -9,8 +9,15 @@ bool StateTransition::validState(const Maze& maze, const SearchState& state) {
 }
 std::optional<Move> StateTransition::tryMove(const Maze& maze, const SearchState& state,
                                              Direction d) {
-    if (!validState(maze, state) || !maze.canMove(state.pos, d))
+    if (!validState(maze, state))
         return std::nullopt;
+    if (!maze.canMove(state.pos, d)) {
+        const auto landing = maze.stairNeighbor(state.pos);
+        const auto* stair = maze.stairAt(state.pos);
+        if (landing && d == (state.pos == stair->lower ? stair->ascent() : opposite(stair->ascent())))
+            return Move{state, *landing, {*landing, state.keysMask, state.switchesMask}, 3, false, true};
+        return std::nullopt;
+    }
     Position entered = adjacent(state.pos, d);
     Move move{state, entered, {entered, state.keysMask, state.switchesMask}, 1, false};
     const auto& item = maze.cell(entered).special;

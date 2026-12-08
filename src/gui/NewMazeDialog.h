@@ -18,7 +18,7 @@ class NewMazeDialog : public QDialog {
     Q_OBJECT
   public:
     explicit NewMazeDialog(QWidget* parent = nullptr, bool comparisonOnly = false,
-                           mazelab::RunLimits limits = {});
+                           mazelab::RunLimits limits = {}, bool embedded = false);
     ~NewMazeDialog() override;
     mazelab::GenerateConfig config() const;
     bool includeMechanics() const;
@@ -30,6 +30,12 @@ class NewMazeDialog : public QDialog {
     std::uint64_t requestRevision() const {
         return revision_;
     }
+    void configureComparison(const mazelab::Maze& maze);
+    void setAdoptionEnabled(bool enabled);
+    void suspendPreview();
+  signals:
+    void mazeChosen(const mazelab::GenerateConfig&, bool mechanics, mazelab::GenerateResult);
+  public:
     void done(int result) override;
 
   private:
@@ -59,4 +65,5 @@ class NewMazeDialog : public QDialog {
     std::uint64_t revision_ = 0;
     std::uint32_t resolvedSeed_ = 0;
     bool current_ = false, closing_ = false;
+    bool embedded_ = false;
 };

@@ -2,6 +2,9 @@
 #include "app/GameController.h"
 #include "generation/GenerationTypes.h"
 #include "gui/PlaybackController.h"
+#include "gui/ExplorerBridge.h"
+#include <QSet>
+#include <array>
 #include <QMainWindow>
 #include <memory>
 class QLabel;
@@ -12,6 +15,10 @@ class QStackedWidget;
 class QThread;
 class QAction;
 class MazeView;
+class MazeSetup;
+class QButtonGroup;
+class GenerationComparePanel;
+class AlgorithmComparePanel;
 namespace Ui {
 class MainWindow;
 }
@@ -32,12 +39,21 @@ class MainWindow final : public QMainWindow {
     void openMaze();
     void saveMaze();
     void showComparison();
+    void openExplorer();
+    void openLastRun();
 
   private:
     enum class Mode { Explore, Lab };
-    enum class Job { None, Search, Hint, Generate };
+    enum class Job { None, Search, Hint, Generate, Explore3D };
+    enum class LabPage { Search, Generation, Performance };
     void buildUi();
     void setMode(Mode mode);
+    void setLabPage(LabPage page);
+    void showWorkspace();
+    void updateFloor();
+    void updateLayeredResult();
+    void launchExplorer(const mazelab::Maze&, const mazelab::explorer::Playback* = nullptr);
+    void rebuildComparisons(const mazelab::Maze&);
     void setBusy(Job job);
     void cancelJob();
     void installMaze(const mazelab::Maze& maze, const QString& difficulty);
@@ -56,10 +72,23 @@ class MainWindow final : public QMainWindow {
     mazelab::GameController game_;
     mazelab::SearchResult searchResult_;
     bool hasResult_ = false;
+    mazelab::SolveAlgorithm resultAlgorithm_ = mazelab::SolveAlgorithm::BfsIterative;
     QThread* worker_ = nullptr;
     std::shared_ptr<mazelab::RunControl> control_;
     std::uint64_t epoch_ = 0;
-    QString difficulty_ = "Custom";
+    LabPage labPage_ = LabPage::Search;
+    std::array<int, 2> previewFloors_{};
+    bool layered_ = false;
+    MazeSetup* setup_ = nullptr;
+    QStackedWidget *shell_, *pages_;
+    QWidget *workspace_, *mapPage_, *subnav_, *floorPicker_, *more_;
+    QPushButton *newMazeButton_, *cancelRun_, *playIn3D_, *enter3D_, *openLastRun_;
+    QButtonGroup *labPages_, *floorTabs_;
+    QLabel *layerInfo_, *layerResult_;
+    GenerationComparePanel* generation_ = nullptr;
+    AlgorithmComparePanel* performance_ = nullptr;
+    std::optional<mazelab::explorer::Playback> run3D_;
+    QSet<QThread*> retired_;
     QWidget *toolbar_, *playbar_;
     QStackedWidget* sidebar_;
     QPushButton *exploreTab_, *labTab_, *runButton_, *playButton_, *stepButton_, *resetButton_,
@@ -67,7 +96,7 @@ class MainWindow final : public QMainWindow {
     QComboBox* algorithm_;
     QSlider *timeline_, *speed_;
     QLabel *inventoryIcons_ = nullptr, *stateInfo_ = nullptr;
-    QLabel *heading_, *badge_, *mapInfo_, *mazeInfo_, *steps_, *cost_, *keys_, *switches_,
+    QLabel *heading_, *badge_, *mapInfo_, *steps_, *cost_, *keys_, *switches_,
         *inventory_, *victory_;
     QLabel *discovered_, *expanded_, *frontier_, *computeTime_, *structureTitle_, *structureHint_,
         *moreStates_, *resultLabel_, *progress_, *speedLabel_, *legend_;

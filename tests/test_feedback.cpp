@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
             CHECK(trap->cost == 8 && feedbackForMove(maze, *trap)->text == "+7 Cost");
         });
         check("real trace transitions preserve whole branch states and validated final moves", [] {
-            auto loaded = MazeIO::load(std::filesystem::path(MAZELAB_SOURCE_DIR) /
+            auto loaded = MazeIO::load(std::filesystem::u8path(MAZELAB_SOURCE_DIR) /
                                        "data/demo_mechanics.maze.json");
             CHECK(loaded && loaded.maze);
             for (auto algorithm : algorithms) {

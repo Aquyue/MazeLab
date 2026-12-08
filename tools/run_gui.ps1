@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if (-not $BuildDirectory) { $BuildDirectory = Join-Path $repoRoot 'build-gui' }
+if (-not $BuildDirectory) { $BuildDirectory = Join-Path $repoRoot 'build-gui-integrated' }
 $exe = Join-Path $BuildDirectory ($Configuration + '\MazeLab.exe')
 if (-not (Test-Path -LiteralPath $exe)) { throw 'Build the GUI first with tools\build_gui.ps1.' }
 if (-not $QtPrefixPath) {

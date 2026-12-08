@@ -30,16 +30,16 @@ bool hasWall(const Maze& maze, Position cell, Direction direction) {
     return maze.contains(cell) && (maze.cell(cell).walls & static_cast<unsigned>(direction)) != 0;
 }
 
-bool horizontalWall(const Maze& maze, int row, int col) {
+bool horizontalWall(const Maze& maze, int row, int col, int floor) {
     return col >= 0 && col < maze.cols() &&
-           (hasWall(maze, {row, col}, Direction::Up) ||
-            hasWall(maze, {row - 1, col}, Direction::Down));
+           (hasWall(maze, {row, col, floor}, Direction::Up) ||
+            hasWall(maze, {row - 1, col, floor}, Direction::Down));
 }
 
-bool verticalWall(const Maze& maze, int row, int col) {
+bool verticalWall(const Maze& maze, int row, int col, int floor) {
     return row >= 0 && row < maze.rows() &&
-           (hasWall(maze, {row, col}, Direction::Left) ||
-            hasWall(maze, {row, col - 1}, Direction::Right));
+           (hasWall(maze, {row, col, floor}, Direction::Left) ||
+            hasWall(maze, {row, col - 1, floor}, Direction::Right));
 }
 
 void drawFloor(QPainter& painter, const QRectF& target, Position position) {
@@ -159,7 +159,7 @@ void drawWallPiece(QPainter& painter, const QRectF& target, const QRect& source)
     }
 }
 
-void drawWalls(QPainter& painter, const Maze& maze, QPointF origin, double cellSize) {
+void drawWalls(QPainter& painter, const Maze& maze, QPointF origin, double cellSize, int floor) {
     // Read each shared edge once. Use a stone cap wherever perpendicular edges meet.
     const double width = cellSize * wallRatio;
     const double half = width / 2.0;
@@ -171,10 +171,10 @@ void drawWalls(QPainter& painter, const Maze& maze, QPointF origin, double cellS
         for (int col = 0; col <= maze.cols(); ++col) {
             const double x = origin.x() + col * cellSize;
             const double y = origin.y() + row * cellSize;
-            if (horizontalWall(maze, row, col)) {
+            if (horizontalWall(maze, row, col, floor)) {
                 drawWallPiece(painter, QRectF(x, y - half, cellSize, width), horizontalStone);
             }
-            if (verticalWall(maze, row, col)) {
+            if (verticalWall(maze, row, col, floor)) {
                 drawWallPiece(painter, QRectF(x - half, y, width, cellSize), verticalStone);
             }
         }
@@ -183,8 +183,8 @@ void drawWalls(QPainter& painter, const Maze& maze, QPointF origin, double cellS
     for (int row = 0; row <= maze.rows(); ++row) {
         for (int col = 0; col <= maze.cols(); ++col) {
             const bool horizontal =
-                horizontalWall(maze, row, col) || horizontalWall(maze, row, col - 1);
-            const bool vertical = verticalWall(maze, row, col) || verticalWall(maze, row - 1, col);
+                horizontalWall(maze, row, col, floor) || horizontalWall(maze, row, col - 1, floor);
+            const bool vertical = verticalWall(maze, row, col, floor) || verticalWall(maze, row - 1, col, floor);
             if (horizontal && vertical) {
                 const double x = origin.x() + col * cellSize;
                 const double y = origin.y() + row * cellSize;
@@ -240,11 +240,11 @@ void MazeView::setReplayState(const ReplayState& state) {
     current_ = viewed ? std::optional<mazelab::Position>(viewed->pos) : std::nullopt;
     collectedKeysMask_ = viewed ? viewed->keysMask : 0;
     switchesMask_ = viewed ? viewed->switchesMask : 0;
-    path_ = state.path;
+    path_ = {state.path.begin(), state.path.end()};
     update();
 }
 void MazeView::setFinalPath(const std::vector<mazelab::Position>& path) {
-    path_ = path;
+    path_ = {path.begin(), path.end()};
     update();
 }
 
@@ -264,6 +264,7 @@ MazeView::MazeView(QWidget* parent) : QWidget(parent) {
 void MazeView::setMaze(const mazelab::Maze& maze) {
     clearSearch();
     maze_ = maze;
+    floor_ = maze.start.floor;
     playerPosition_.reset();
     collectedKeysMask_ = 0;
     switchesMask_ = 0;
@@ -276,6 +277,13 @@ void MazeView::setMaze(const mazelab::Maze& maze) {
         }
     }
     // 请求重新绘制
+    update();
+}
+
+void MazeView::setFloor(int floor) {
+    if (!maze_ || floor == floor_ || floor < 0 || floor >= maze_->floors())
+        return;
+    floor_ = floor;
     update();
 }
 
@@ -311,16 +319,20 @@ void MazeView::paintEvent(QPaintEvent* event) {
     painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
     for (int row = 0; row < maze_->rows(); ++row) {
         for (int col = 0; col < maze_->cols(); ++col) {
-            const mazelab::Position position{row, col};
+            const mazelab::Position position{row, col, floor_};
             const QRectF cellRect(left + col * cellSize, top + row * cellSize, cellSize, cellSize);
 
+            if (!maze_->contains(position)) {
+                painter.fillRect(cellRect, QColor("#121923"));
+                continue;
+            }
             drawFloor(painter, cellRect, position);
 
             if (expanded_.count(position))
                 painter.fillRect(cellRect, QColor(85, 171, 157, 155));
             if (frontier_.count(position))
                 painter.fillRect(cellRect, QColor(207, 155, 64, 175));
-            if (std::find(path_.begin(), path_.end(), position) != path_.end())
+            if (path_.count(position))
                 painter.fillRect(cellRect, QColor(166, 215, 121, 185));
             const bool isStart = (position == maze_->start);
             const bool isGoal = (position == maze_->goal);
@@ -382,56 +394,37 @@ void MazeView::paintEvent(QPaintEvent* event) {
                     drawTrapMarker(painter, cellRect);
                     continue;
                 }
-                QString label;
-                QColor background;
-                QColor foreground = Qt::white;
 
-                switch (special->kind) {
-                case mazelab::SpecialKind::Key:
-                    break;
-
-                case mazelab::SpecialKind::Door:
-                    break;
-
-                case mazelab::SpecialKind::Portal:
-                    break;
-
-                case mazelab::SpecialKind::Trap:
-                    break;
-
-                case mazelab::SpecialKind::Switch:
-                    break;
-
-                case mazelab::SpecialKind::Gate:
-                    break;
-                }
-
-                const double markerSize = cellSize * 0.76;
-
-                QRectF markerRect(cellRect.center().x() - markerSize / 2,
-                                  cellRect.center().y() - markerSize / 2, markerSize, markerSize);
-
-                painter.setBrush(background);
-                painter.setPen(Qt::NoPen);
-                painter.drawRoundedRect(markerRect, 5, 5);
-
-                painter.save();
-                QFont font = painter.font();
-                font.setBold(true);
-                font.setPointSizeF(std::max(7.0, cellSize * 0.22));
-                painter.setFont(font);
-
-                painter.setPen(foreground);
-                painter.drawText(markerRect, Qt::AlignCenter, label);
-                painter.restore();
             }
         }
     }
 
-    drawWalls(painter, *maze_, QPointF(left, top), cellSize);
+    drawWalls(painter, *maze_, QPointF(left, top), cellSize, floor_);
+    const auto drawStair = [&](Position at, Position destination) {
+        if (at.floor != floor_)
+            return;
+        const auto x = left + at.col * cellSize;
+        const auto y = top + at.row * cellSize;
+        painter.fillRect(QRectF(x + cellSize * .17, y + cellSize * .18,
+                                cellSize * .66, cellSize * .64), QColor("#513d2a"));
+        for (int step = 0; step < 4; ++step)
+            painter.fillRect(QRectF(x + cellSize * .23, y + cellSize * (.24 + step * .14),
+                                    cellSize * .54, cellSize * .085), QColor("#dfb463"));
+        QFont font = painter.font();
+        font.setBold(true);
+        font.setPixelSize(std::clamp(static_cast<int>(cellSize * .42), 7, 24));
+        painter.setFont(font);
+        painter.setPen(QColor("#1c1b1f"));
+        painter.drawText(QRectF(x, y, cellSize, cellSize), Qt::AlignCenter,
+                         QString::number(destination.floor + 1));
+    };
+    for (const auto& stair : maze_->stairs()) {
+        drawStair(stair.lower, stair.upper);
+        drawStair(stair.upper, stair.lower);
+    }
     // ===== Game Mode：绘制玩家 =====
 
-    if (playerPosition_ && maze_->contains(*playerPosition_)) {
+    if (playerPosition_ && playerPosition_->floor == floor_ && maze_->contains(*playerPosition_)) {
         const QPointF center(left + (playerPosition_->col + 0.5) * cellSize,
                              top + (playerPosition_->row + 0.5) * cellSize);
         // Small bundled-by-code pixel explorer; no external sprite dependency.
@@ -467,7 +460,7 @@ void MazeView::paintEvent(QPaintEvent* event) {
             return QRectF(left + pos.col * cellSize, top + pos.row * cellSize, cellSize, cellSize);
         };
         auto pulse = [&](Position pos) {
-            if (!maze_->contains(pos))
+            if (pos.floor != floor_ || !maze_->contains(pos))
                 return;
             auto box = cellBox(pos).adjusted(2, 2, -2, -2);
             QColor fill = color;

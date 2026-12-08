@@ -4,5 +4,5 @@
 class GenerationComparePanel final : public NewMazeDialog {
     Q_OBJECT
   public:
-    explicit GenerationComparePanel(QWidget* parent = nullptr);
+    explicit GenerationComparePanel(QWidget* parent = nullptr, bool embedded = false);
 };

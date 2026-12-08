@@ -3,12 +3,13 @@
 #include "ui_mainwindow.h"
 #include "gui/GameTheme.h"
 #include "gui/MazeView.h"
-#include "gui/NewMazeDialog.h"
+#include "gui/MazeSetup.h"
 #include "gui/GenerationComparePanel.h"
 #include "gui/AlgorithmComparePanel.h"
 #include "app/MazeWorkflow.h"
 #include "common/MazeIO.h"
 #include "search/SearchService.h"
+#include "search/StateTransition.h"
 #include <QApplication>
 #include <QFile>
 #include <QDir>
@@ -23,6 +24,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -111,16 +113,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui_(new Ui::MainW
     connect(mazeView_, &MazeView::feedbackChanged, this, &MainWindow::updateInventoryIcons);
     qApp->installEventFilter(this);
     connect(playback_, &PlaybackController::frameChanged, this, &MainWindow::syncPlayback);
-    QFile preview(QStringLiteral(":/maze_data/demo_perfect.maze.json"));
-    if (preview.open(QIODevice::ReadOnly)) {
-        const auto loaded = MazeIO::parse(preview.readAll().toStdString(), "embedded demo_perfect");
-        if (loaded && loaded.maze) installMaze(*loaded.maze, "Custom");
-    }
+    setup_->open(false);
+    shell_->setCurrentWidget(setup_);
     setMode(Mode::Explore);
 }
 MainWindow::~MainWindow() {
     qApp->removeEventFilter(this);
     cancelJob();
+    for (auto* thread : retired_) {
+        disconnect(thread, nullptr, this, nullptr);
+        thread->wait();
+        delete thread;
+    }
     delete ui_;
 }
 void MainWindow::buildUi() {
@@ -146,7 +150,11 @@ void MainWindow::buildUi() {
         h->addWidget(tab);
     }
     h->addStretch();
+    newMazeButton_ = button("New Maze", "newMazeButton", true);
+    h->addWidget(newMazeButton_);
+    connect(newMazeButton_, &QPushButton::clicked, this, &MainWindow::newMaze);
     auto* more = new QToolButton;
+    more_ = more;
     more->setText("...");
     more->setObjectName("moreButton");
     more->setToolTip("More");
@@ -163,6 +171,51 @@ void MainWindow::buildUi() {
     connect(labTab_, &QPushButton::clicked, this, &MainWindow::enterLabMode);
     connect(openAction_, &QAction::triggered, this, &MainWindow::openMaze);
     connect(saveAction_, &QAction::triggered, this, &MainWindow::saveMaze);
+    shell_ = new QStackedWidget;
+    root->addWidget(shell_, 1);
+    setup_ = new MazeSetup;
+    shell_->addWidget(setup_);
+    workspace_ = new QWidget;
+    shell_->addWidget(workspace_);
+    connect(setup_, &MazeSetup::dismissed, this, &MainWindow::showWorkspace);
+    connect(setup_, &MazeSetup::accepted, this, [this](const Maze& maze) {
+        installMaze(maze, "Custom");
+        mode_ = Mode::Explore;
+        showWorkspace();
+    });
+    auto* work = new QVBoxLayout(workspace_);
+    work->setContentsMargins(0, 0, 0, 0);
+    work->setSpacing(8);
+    mapInfo_ = label("");
+    mapInfo_->setObjectName("mapSummary");
+    mapInfo_->setProperty("entry", true);
+    mapInfo_->setMargin(5);
+    work->addWidget(mapInfo_);
+    subnav_ = new QWidget;
+    auto* nav = new QHBoxLayout(subnav_);
+    nav->setContentsMargins(0, 0, 0, 0);
+    labPages_ = new QButtonGroup(this);
+    const QString tabs[]{"Search Visualization", "Generation Compare", "Performance Analysis"};
+    const char* tabIds[]{"searchVisualizationButton", "compareButton", "performanceAnalysisButton"};
+    for (int i = 0; i < 3; ++i) {
+        auto* tab = button(tabs[i], tabIds[i]);
+        tab->setCheckable(true);
+        tab->setProperty("sectionTab", true);
+        labPages_->addButton(tab, i);
+        nav->addWidget(tab);
+    }
+    nav->addStretch();
+    connect(labPages_, &QButtonGroup::idClicked, this,
+            [this](int page) { setLabPage(static_cast<LabPage>(page)); });
+    work->addWidget(subnav_);
+    pages_ = new QStackedWidget;
+    work->addWidget(pages_, 1);
+
+    mapPage_ = new QWidget;
+    pages_->addWidget(mapPage_);
+    auto* page = new QVBoxLayout(mapPage_);
+    page->setContentsMargins(0, 0, 0, 0);
+    page->setSpacing(8);
     toolbar_ = new QWidget;
     toolbar_->setObjectName("toolbar");
     auto* tools = new QHBoxLayout(toolbar_);
@@ -179,38 +232,31 @@ void MainWindow::buildUi() {
     tools->addWidget(algorithm_);
     runButton_ = button("Run", "runButton", true);
     tools->addWidget(runButton_);
-    tools->addSpacing(6);
-    mazeInfo_ = label("");
-    tools->addWidget(mazeInfo_);
-    auto* change = button("Change Maze", "changeMazeButton");
-    tools->addWidget(change);
+    cancelRun_ = button("Cancel Run", "cancelSearchButton");
+    openLastRun_ = button("Open Last Run", "openLastRunButton");
+    tools->addWidget(cancelRun_);
+    tools->addWidget(openLastRun_);
     tools->addStretch();
-    auto* compare = button("Generation Compare", "compareButton");
-    compare->setToolTip("Compare Kruskal and Prim generation algorithms");
-    tools->addWidget(compare);
-    auto* performance = button("Performance Analysis", "performanceAnalysisButton");
-    tools->addWidget(performance);
-    root->addWidget(toolbar_);
+    page->addWidget(toolbar_);
     connect(runButton_, &QPushButton::clicked, this, &MainWindow::solveMaze);
-    connect(change, &QPushButton::clicked, this, &MainWindow::newMaze);
-    connect(compare, &QPushButton::clicked, this, &MainWindow::showComparison);
-    connect(performance, &QPushButton::clicked, this, [this] {
-        cancelJob();
-        playback_->pause();
-        auto* dialog = new AlgorithmComparePanel(mazeView_->mazeSnapshot(), this, game_.state());
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setWindowModality(Qt::WindowModal);
-        dialog->show();
+    connect(cancelRun_, &QPushButton::clicked, this, [this] {
+        if (control_) {
+            control_->cancel();
+            cancelRun_->setEnabled(false);
+            updateLayeredResult();
+            badge_->setText("Cancelling…");
+        }
     });
+    connect(openLastRun_, &QPushButton::clicked, this, &MainWindow::openLastRun);
     connect(algorithm_, &QComboBox::currentIndexChanged, this, [this] {
-        cancelJob();
-        hasResult_ = false;
-        playback_->setEvents({});
-        syncPlayback();
+        if (!hasResult_) {
+            syncPlayback();
+            updateLayeredResult();
+        }
     });
     auto* body = new QHBoxLayout;
     body->setSpacing(12);
-    root->addLayout(body, 1);
+    page->addLayout(body, 1);
     auto* canvas = panel();
     auto* mapLayout = new QVBoxLayout(canvas);
     mapLayout->setContentsMargins(12, 10, 12, 10);
@@ -220,11 +266,25 @@ void MainWindow::buildUi() {
     heading_->setProperty("role", "labHeading");
     badge_ = label("Ready");
     badge_->setObjectName("statusBadge");
-    mapInfo_ = label("");
     caption->addWidget(heading_);
     caption->addWidget(badge_);
     caption->addStretch();
-    caption->addWidget(mapInfo_);
+    floorPicker_ = new QWidget;
+    auto* floorRow = new QHBoxLayout(floorPicker_);
+    floorRow->setContentsMargins(0, 0, 0, 0);
+    floorTabs_ = new QButtonGroup(this);
+    for (int floor = 0; floor < 4; ++floor) {
+        auto* tab = button(QString("Floor %1").arg(floor + 1), "floorTab");
+        tab->setProperty("sectionTab", true);
+        tab->setCheckable(true);
+        floorTabs_->addButton(tab, floor);
+        floorRow->addWidget(tab);
+    }
+    connect(floorTabs_, &QButtonGroup::idClicked, this, [this](int floor) {
+        previewFloors_[mode_ == Mode::Explore ? 0 : 1] = floor;
+        updateFloor();
+    });
+    caption->addWidget(floorPicker_);
     mapLayout->addLayout(caption);
     mazeView_ = new MazeView;
     mazeView_->setObjectName("mazeView");
@@ -253,13 +313,15 @@ void MainWindow::buildUi() {
         return v;
     };
     auto* game = createSide();
-    auto* newButton = button("New Maze", "newMazeButton", true);
     auto* restart = button("Restart", "restartButton");
-    newButton->setMinimumHeight(42);
     restart->setMinimumHeight(42);
-    game->addWidget(newButton);
     game->addWidget(restart);
-    connect(newButton, &QPushButton::clicked, this, &MainWindow::newMaze);
+    playIn3D_ = button("Play in 3D", "playIn3DButton", true);
+    game->addWidget(playIn3D_);
+    auto* note = label("Starts from the beginning", "muted");
+    note->setAlignment(Qt::AlignCenter);
+    game->addWidget(note);
+    connect(playIn3D_, &QPushButton::clicked, this, &MainWindow::openExplorer);
     connect(restart, &QPushButton::clicked, this, &MainWindow::restartGame);
     game->addSpacing(4);
     game->addWidget(label("PLAYER STATUS", "title"));
@@ -343,6 +405,25 @@ void MainWindow::buildUi() {
     resultLabel_->setObjectName("resultLabel");
     resultLabel_->setWordWrap(true);
     inspector->addWidget(resultLabel_);
+    auto* overview = createSide();
+    enter3D_ = button("Enter 3D", "enter3DButton", true);
+    overview->addWidget(enter3D_);
+    connect(enter3D_, &QPushButton::clicked, this, &MainWindow::openExplorer);
+    overview->addWidget(label("MAZE INFORMATION", "title"));
+    layerInfo_ = label("", "inspectorNote");
+    layerInfo_->setWordWrap(true);
+    overview->addWidget(layerInfo_);
+    overview->addStretch();
+    overview->addWidget(label("Preview only", "muted"));
+    auto* layerRun = createSide();
+    layerRun->addWidget(label("RUN INSPECTOR", "labHeading"));
+    layerResult_ = label("", "inspectorNote");
+    layerResult_->setObjectName("layeredSearchResult");
+    layerResult_->setWordWrap(true);
+    layerRun->addWidget(layerResult_);
+    layerRun->addStretch();
+    layerRun->addWidget(label("Replay and orbit controls are available in 3D.", "muted"));
+
     playbar_ = new QWidget;
     playbar_->setObjectName("playbar");
     auto* bar = new QHBoxLayout(playbar_);
@@ -350,7 +431,7 @@ void MainWindow::buildUi() {
     bar->setSpacing(10);
     playButton_ = button("Play", "playButton", true);
     stepButton_ = button("Step", "stepButton");
-    resetButton_ = button("Reset", "resetButton");
+    resetButton_ = button("Restart", "resetButton");
     bar->addWidget(playButton_);
     bar->addWidget(stepButton_);
     bar->addWidget(resetButton_);
@@ -372,13 +453,10 @@ void MainWindow::buildUi() {
     speed_->setMaximumWidth(140);
     speed_->setMinimumWidth(80);
     bar->addWidget(speed_);
-    root->addWidget(playbar_);
+    page->addWidget(playbar_);
     connect(playButton_, &QPushButton::clicked, this, [this] { playback_->togglePause(); });
     connect(stepButton_, &QPushButton::clicked, playback_, &PlaybackController::stepForward);
-    connect(resetButton_, &QPushButton::clicked, this, [this] {
-        cancelJob();
-        playback_->reset();
-    });
+    connect(resetButton_, &QPushButton::clicked, playback_, &PlaybackController::reset);
     connect(timeline_, &QSlider::sliderPressed, playback_, &PlaybackController::pause);
     connect(timeline_, &QSlider::valueChanged, this, [this](int value) {
         if (!timeline_->isSliderDown())
@@ -393,97 +471,195 @@ void MainWindow::buildUi() {
     });
 }
 void MainWindow::cancelJob() {
-    if (mazeView_) mazeView_->clearFeedback();
     ++epoch_;
     if (control_)
         control_->cancel();
     if (worker_) {
-        disconnect(worker_, nullptr, this, nullptr);
-        worker_->wait();
-        delete worker_;
+        auto* thread = worker_;
         worker_ = nullptr;
+        disconnect(thread, nullptr, this, nullptr);
+        retired_.insert(thread);
+        const auto cleanup = [this, thread] {
+            if (retired_.remove(thread))
+                thread->deleteLater();
+        };
+        connect(thread, &QThread::finished, this, cleanup);
+        if (thread->isFinished())
+            QTimer::singleShot(0, this, cleanup);
     }
     control_.reset();
     setBusy(Job::None);
 }
+
 void MainWindow::setBusy(Job job) {
     job_ = job;
     const bool busy = job != Job::None;
-    runButton_->setEnabled(!busy);
-    algorithm_->setEnabled(!busy);
-    hintButton_->setEnabled(!busy && !game_.won());
-    openAction_->setEnabled(!busy);
-    saveAction_->setEnabled(!busy && game_.hasMaze());
-    playButton_->setEnabled(!busy && playback_->size() > 0);
-    stepButton_->setEnabled(!busy && playback_->size() > 0);
-    timeline_->setEnabled(!busy && playback_->size() > 0);
-    resetButton_->setEnabled(busy || playback_->size() > 0);
-    if (busy)
-        badge_->setText(job == Job::Generate ? "Generating"
-                        : job == Job::Hint   ? "Hint Search"
-                                             : "Computing");
+    const bool valid = game_.hasMaze();
+    runButton_->setEnabled(!busy && valid);
+    algorithm_->setEnabled(job != Job::Search);
+    hintButton_->setEnabled(!busy && valid && !layered_ && !game_.won());
+    openAction_->setEnabled(true);
+    saveAction_->setEnabled(valid);
+    enter3D_->setEnabled(!busy && valid);
+    playIn3D_->setEnabled(valid);
+    openLastRun_->setVisible(layered_ && run3D_.has_value());
+    openLastRun_->setEnabled(!busy);
+    cancelRun_->setVisible(job == Job::Search);
+    cancelRun_->setEnabled(control_ && !control_->cancelled());
+    playButton_->setEnabled(job != Job::Search && playback_->position() < playback_->size());
+    stepButton_->setEnabled(playButton_->isEnabled());
+    timeline_->setEnabled(job != Job::Search && playback_->size() > 0);
+    resetButton_->setEnabled(timeline_->isEnabled());
+    if (generation_)
+        generation_->setAdoptionEnabled(!busy);
+    if (job == Job::Search && mode_ == Mode::Lab)
+        badge_->setText(control_ && control_->cancelled() ? "Cancelling…" : "Computing");
+    if (job == Job::Explore3D && mode_ == Mode::Explore)
+        badge_->setText("Preparing 3D");
 }
-void MainWindow::setMode(Mode mode) {
-    if (mode_ != mode)
-        cancelJob();
-    playback_->pause();
-    mode_ = mode;
-    mazeView_->clearFeedback();
-    mazeView_->pauseFeedback(mode == Mode::Lab);
-    exploreTab_->setChecked(mode == Mode::Explore);
-    labTab_->setChecked(mode == Mode::Lab);
-    toolbar_->setVisible(mode == Mode::Lab);
-    playbar_->setVisible(mode == Mode::Lab);
-    sidebar_->setCurrentIndex(mode == Mode::Explore ? 0 : 1);
-    if (mode == Mode::Explore) {
-        heading_->setText("EXPLORING");
-        mazeView_->clearSearch();
-        updateGameStatus();
-        legend_->setText("<span style='color:#71d7b2'>Player</span> &nbsp; | &nbsp; <span "
-                         "style='color:#8bd39d'>Start</span> &nbsp; | &nbsp; <span "
-                         "style='color:#edc56c'>Exit &nbsp; | &nbsp; Key</span>");
-    } else {
-        heading_->setText("SEARCH VISUALIZATION");
-        mazeView_->clearPlayer();
-        legend_->setText("<span style='color:#61b2a6'>Expanded</span> &nbsp; | &nbsp; <span "
-                         "style='color:#d3a14c'>Frontier</span> &nbsp; | &nbsp; <span "
-                         "style='color:#ffe16c'>Current</span> &nbsp; | &nbsp; <span "
-                         "style='color:#a5d67a'>Final Path</span>");
-        syncPlayback();
-    }
-    setFocus();
+
+void MainWindow::showWorkspace() {
+    shell_->setCurrentWidget(workspace_);
+    setMode(mode_);
 }
-void MainWindow::enterGameMode() {
-    setMode(Mode::Explore);
-}
-void MainWindow::enterLabMode() {
+
+void MainWindow::setLabPage(LabPage page) {
+    labPage_ = layered_ ? LabPage::Search : page;
     setMode(Mode::Lab);
 }
-void MainWindow::installMaze(const Maze& maze, const QString& difficulty) {
-    playback_->setEvents({});
+
+void MainWindow::setMode(Mode mode) {
+    const bool lab = mode == Mode::Lab;
+    const bool configured = shell_->currentWidget() != setup_;
+    if (!lab || labPage_ != LabPage::Search || !configured)
+        playback_->pause();
+    if (generation_ && (!lab || labPage_ != LabPage::Generation || !configured))
+        generation_->suspendPreview();
+    mode_ = mode;
+    for (auto* action : {static_cast<QWidget*>(exploreTab_), static_cast<QWidget*>(labTab_),
+                         static_cast<QWidget*>(newMazeButton_), more_})
+        action->setVisible(configured);
+    exploreTab_->setChecked(!lab);
+    labTab_->setChecked(lab);
+    labPages_->button(static_cast<int>(labPage_))->setChecked(true);
+    labPages_->button(1)->setVisible(!layered_);
+    labPages_->button(2)->setVisible(!layered_);
+    subnav_->setVisible(lab);
+    auto* current = mapPage_;
+    if (lab && labPage_ == LabPage::Generation && generation_)
+        current = generation_;
+    if (lab && labPage_ == LabPage::Performance && performance_)
+        current = performance_;
+    pages_->setCurrentWidget(current);
+    toolbar_->setVisible(lab);
+    playbar_->setVisible(lab && !layered_);
+    floorPicker_->setVisible(layered_);
+    sidebar_->setCurrentIndex((layered_ ? 2 : 0) + (lab ? 1 : 0));
+    mazeView_->clearFeedback();
+    mazeView_->pauseFeedback(lab);
+    if (layered_) {
+        mazeView_->clearSearch();
+        mazeView_->clearPlayer();
+        heading_->setText("MAZE PREVIEW");
+        legend_->setText("Start  |  Exit  |  Stairs show the destination floor");
+        badge_->setVisible(!lab);
+        badge_->setText("Preview");
+        updateFloor();
+        updateLayeredResult();
+    } else if (!lab) {
+        heading_->setText("EXPLORING");
+        badge_->show();
+        mazeView_->clearSearch();
+        updateGameStatus();
+        legend_->setText("<span style='color:#71d7b2'>Player</span> &nbsp; | &nbsp; "
+                         "<span style='color:#8bd39d'>Start</span> &nbsp; | &nbsp; "
+                         "<span style='color:#edc56c'>Exit &nbsp; | &nbsp; Key &nbsp; | &nbsp; Door</span>");
+    } else {
+        heading_->setText("SEARCH VISUALIZATION");
+        badge_->show();
+        mazeView_->clearPlayer();
+        legend_->setText("<span style='color:#61b2a6'>Expanded</span> &nbsp; | &nbsp; "
+                         "<span style='color:#d3a14c'>Frontier</span> &nbsp; | &nbsp; "
+                         "<span style='color:#ffe16c'>Current</span> &nbsp; | &nbsp; "
+                         "<span style='color:#a5d67a'>Final Path</span>");
+        syncPlayback();
+    }
+    setBusy(job_);
+    if (configured && current == mapPage_)
+        setFocus();
+}
+
+void MainWindow::updateFloor() {
+    const auto floor = previewFloors_[mode_ == Mode::Explore ? 0 : 1];
+    floorTabs_->button(floor)->setChecked(true);
+    mazeView_->setFloor(floor);
+}
+
+void MainWindow::enterGameMode() {
+    if (shell_->currentWidget() == workspace_)
+        setMode(Mode::Explore);
+}
+void MainWindow::enterLabMode() {
+    if (shell_->currentWidget() == workspace_)
+        setMode(Mode::Lab);
+}
+
+void MainWindow::rebuildComparisons(const Maze& maze) {
+    if (generation_) {
+        pages_->removeWidget(generation_);
+        delete generation_;
+        generation_ = nullptr;
+    }
+    if (performance_) {
+        pages_->removeWidget(performance_);
+        delete performance_;
+        performance_ = nullptr;
+    }
+    if (layered_)
+        return;
+    generation_ = new GenerationComparePanel(pages_, true);
+    generation_->configureComparison(maze);
+    pages_->addWidget(generation_);
+    connect(generation_, &GenerationComparePanel::mazeChosen, this, &MainWindow::adoptBase);
+    performance_ = new AlgorithmComparePanel(maze, pages_, StateTransition::initialState(maze), true);
+    pages_->addWidget(performance_);
+}
+
+void MainWindow::installMaze(const Maze& maze, const QString&) {
+    cancelJob();
     hasResult_ = false;
     searchResult_ = {};
-    difficulty_ = difficulty;
+    run3D_.reset();
+    playback_->setEvents({});
+    previewFloors_ = {maze.start.floor, maze.start.floor};
+    layered_ = maze.floors() > 1;
+    labPage_ = LabPage::Search;
     game_.loadMaze(maze);
     mazeView_->setMaze(maze);
-    const auto dimensions = QString("%1 x %2").arg(maze.rows()).arg(maze.cols());
-    mapInfo_->setText(dimensions + " | " + difficulty);
-    mazeInfo_->setText(dimensions + " | " + generatorName(maze.generator));
-    const auto detail =
-        QString("Seed: %1 | Generator: %2").arg(maze.seed).arg(generatorName(maze.generator));
-    mapInfo_->setToolTip(detail);
-    mazeInfo_->setToolTip(detail);
-    setMode(mode_);
-    statusBar()->showMessage("Maze ready. " + detail, 8000);
+    const auto size = QString("%1 × %2").arg(maze.rows()).arg(maze.cols());
+    const auto dimensions = layered_ ? size + QString(" × %1 Floors").arg(maze.floors()) : size;
+    mapInfo_->setText(QString("%1 Maze · %2 · %3 · Seed %4")
+                          .arg(layered_ ? "3D" : "2D", dimensions, generatorName(maze.generator))
+                          .arg(maze.seed));
+    layerInfo_->setText(QString("Rows / Columns    %1\n\nFloors    %2\n\nStairs    %3"
+                                "\n\nStart Floor    %4\n\nGoal Floor    %5")
+                            .arg(size).arg(maze.floors()).arg(maze.stairs().size())
+                            .arg(maze.start.floor + 1).arg(maze.goal.floor + 1));
+    runButton_->setText(layered_ ? "Run && Open 3D View" : "Run");
+    rebuildComparisons(maze);
+    showWorkspace();
+    statusBar()->showMessage("Maze ready.", 5000);
 }
 bool MainWindow::loadMazeFile(const QString& path) {
-    cancelJob();
-    playback_->pause();
     const auto r = MazeIO::load(path);
     if (!r || !r.maze) {
         statusBar()->showMessage("Open failed [" + QString::fromStdString(r.errorCode) +
                                      "]: " + message(r.message),
                                  10000);
+        return false;
+    }
+    if (r.maze->floors() != 1 && r.maze->floors() != 4) {
+        statusBar()->showMessage("Only single-floor and four-floor mazes can be opened.", 10000);
         return false;
     }
     installMaze(*r.maze, "Custom");
@@ -518,28 +694,29 @@ void MainWindow::saveMaze() {
     }
 }
 void MainWindow::newMaze() {
-    cancelJob();
-    playback_->pause();
-    NewMazeDialog dialog(this);
-    if (dialog.exec() == QDialog::Accepted)
-        adoptBase(dialog.config(), dialog.includeMechanics(), *dialog.selectedResult());
-    else
-        setMode(mode_);
+    if (shell_->currentWidget() == setup_)
+        return;
+    statusBar()->clearMessage();
+    setup_->open(game_.hasMaze());
+    shell_->setCurrentWidget(setup_);
+    setMode(mode_);
 }
-void MainWindow::adoptBase(const GenerateConfig& config, bool mechanics, GenerateResult base) {
-    cancelJob();
-    setBusy(Job::Generate);
+
+void MainWindow::adoptBase(const GenerateConfig&, bool mechanics, GenerateResult base) {
+    if (job_ != Job::None)
+        return;
     control_ = std::make_shared<RunControl>();
-    const auto control = control_;
+    setBusy(Job::Generate);
+    statusBar()->showMessage("Validating the selected maze…");
     const auto epoch = epoch_;
     auto result = std::make_shared<WorkflowResult>();
-    auto* thread = QThread::create([control, mechanics, result, base = std::move(base)]() mutable {
+    auto* thread = QThread::create([control = control_, mechanics, result, base = std::move(base)]() mutable {
         MechanicsConfig layout;
         layout.enabled = mechanics;
         *result = MazeWorkflow::finishBase(std::move(base), layout, *control);
     });
     worker_ = thread;
-    connect(thread, &QThread::finished, this, [this, thread, result, epoch, config] {
+    connect(thread, &QThread::finished, this, [this, thread, result, epoch] {
         if (epoch != epoch_)
             return;
         worker_ = nullptr;
@@ -547,32 +724,21 @@ void MainWindow::adoptBase(const GenerateConfig& config, bool mechanics, Generat
         control_.reset();
         setBusy(Job::None);
         if (result->status == GenerationStatus::Success && result->maze) {
-            const char* names[]{"Easy", "Normal", "Hard", "Custom"};
-            installMaze(*result->maze, names[static_cast<int>(config.difficulty)]);
-            const auto parameters =
-                QString("Input seed: %1 | Selected map seed: %2 | Difficulty: %3 | Generator: %4")
-                    .arg(config.seed)
-                    .arg(result->maze->seed)
-                    .arg(names[static_cast<int>(config.difficulty)])
-                    .arg(generatorName(result->maze->generator));
-            mapInfo_->setToolTip(parameters);
-            mazeInfo_->setToolTip(parameters);
-            statusBar()->showMessage(QString("Generated %1 x %2 | Seed: %3 | %4 ms")
-                                         .arg(result->maze->rows())
-                                         .arg(result->maze->cols())
-                                         .arg(config.seed)
-                                         .arg(result->base.totalElapsedNs / 1e6, 0, 'f', 2),
-                                     10000);
-        } else {
-            statusBar()->showMessage("Generation failed: " + message(result->message), 10000);
-            setMode(mode_);
+            const bool configuring = shell_->currentWidget() == setup_;
+            installMaze(*result->maze, "Custom");
+            if (configuring)
+                newMaze();
         }
+        else
+            statusBar()->showMessage("Generation failed. " + message(result->message), 10000);
     });
     thread->start();
 }
 void MainWindow::restartGame() {
-    cancelJob();
-    playback_->pause();
+    if (layered_ || !game_.hasMaze())
+        return;
+    if (job_ == Job::Hint)
+        cancelJob();
     game_.reset();
     mazeView_->clearSearch();
     updateGameStatus();
@@ -610,8 +776,8 @@ void MainWindow::updateGameStatus() {
     switches_->setToolTip(active.isEmpty() ? "No active switches"
                                            : "Active switches: " + active.join(", "));
     victory_->setVisible(game_.won());
-    hintButton_->setEnabled(job_ == Job::None && !game_.won());
-    if (mode_ == Mode::Explore) {
+    hintButton_->setEnabled(job_ == Job::None && !layered_ && !game_.won());
+    if (mode_ == Mode::Explore && !layered_) {
         mazeView_->setPlayerPosition(game_.state().pos);
         mazeView_->setCollectedKeysMask(game_.state().keysMask);
         mazeView_->setSwitchesMask(game_.state().switchesMask);
@@ -619,28 +785,31 @@ void MainWindow::updateGameStatus() {
     }
 }
 void MainWindow::solveMaze() {
-    if (job_ != Job::None)
+    if (job_ != Job::None || shell_->currentWidget() != workspace_)
         return;
     const auto maze = game_.mazeSnapshot();
     if (!maze)
         return;
-    cancelJob();
     hasResult_ = false;
+    run3D_.reset();
     playback_->setEvents({});
-    setBusy(Job::Search);
+    if (layered_)
+        mazeView_->clearSearch();
     control_ = std::make_shared<RunControl>();
-    const auto control = control_;
+    if (layered_)
+        control_->limits.maxTraceEvents = 180000;
+    setBusy(Job::Search);
+    updateLayeredResult();
     const auto epoch = epoch_;
     const auto algorithm = static_cast<SolveAlgorithm>(algorithm_->currentData().toInt());
-    struct Output {
-        SearchResult result;
-        std::vector<StepEvent> events;
-    };
-    auto out = std::make_shared<Output>();
-    auto* thread = QThread::create([out, control, maze = *maze, algorithm] {
-        SolveConfig c;
-        c.algorithm = algorithm;
-        out->result = SearchService::solve(maze, c, *control,
+    auto out = std::make_shared<explorer::Playback>();
+    out->mode = explorer::Mode::AlgorithmView;
+    out->algorithm = algorithm;
+    auto* thread = QThread::create([out, control = control_, maze = *maze, algorithm] {
+        SolveConfig config;
+        config.algorithm = algorithm;
+        config.initialState = StateTransition::initialState(maze);
+        out->search = SearchService::solve(maze, config, *control,
                                            [out](const StepEvent& e) { out->events.push_back(e); });
     });
     worker_ = thread;
@@ -650,11 +819,101 @@ void MainWindow::solveMaze() {
         worker_ = nullptr;
         thread->deleteLater();
         control_.reset();
-        searchResult_ = std::move(out->result);
+        resultAlgorithm_ = out->algorithm;
+        searchResult_ = out->search;
         hasResult_ = true;
-        playback_->setEvents(std::move(out->events));
+        if (layered_) {
+            run3D_ = std::move(*out);
+            if (run3D_->search.status == SearchStatus::Success)
+                mazeView_->setFinalPath(run3D_->search.coordinates);
+        } else {
+            playback_->setEvents(std::move(out->events));
+        }
         setBusy(Job::None);
-        playback_->start();
+        updateLayeredResult();
+        if (mode_ == Mode::Lab && labPage_ == LabPage::Search && shell_->currentWidget() == workspace_) {
+            if (layered_ && searchResult_.status != SearchStatus::Cancelled)
+                openLastRun();
+            if (!layered_ && searchResult_.status != SearchStatus::Cancelled)
+                playback_->start();
+        }
+    });
+    thread->start();
+}
+
+void MainWindow::updateLayeredResult() {
+    if (!layered_)
+        return;
+    const auto name = run3D_ ? algorithm_->itemText(static_cast<int>(run3D_->algorithm)) : algorithm_->currentText();
+    if (!hasResult_) {
+        layerResult_->setText("Algorithm: " + name + "\nSearch Status: " +
+                              (job_ == Job::Search ? (control_ && control_->cancelled() ? "Cancelling…" : "Computing") : "Ready") +
+                              "\nVisited States: —\nSteps: —\nTotal Cost: —\nCompute Time: —");
+        return;
+    }
+    const auto& result = searchResult_;
+    const bool solved = result.status == SearchStatus::Success;
+    layerResult_->setText(QString("Algorithm: %1\nSearch Status: %2\nVisited States: %3\n"
+                                  "Steps: %4\nTotal Cost: %5\nCompute Time: %6 ms\n\n%7")
+                              .arg(name, solved ? QString("Success") : resultStatus(result.status))
+                              .arg(result.metrics.expandedStates)
+                              .arg(solved ? QString::number(result.steps) : "—",
+                                   solved ? QString::number(result.totalCost) : "—")
+                              .arg(result.metrics.elapsedNs / 1e6, 0, 'f', 2)
+                              .arg(result.metrics.traceTruncated ? "Search trace truncated" :
+                                   result.status == SearchStatus::Cancelled ? "Run cancelled" : "Trace complete"));
+    layerResult_->setToolTip(message(result.message));
+    if (mode_ == Mode::Lab && solved)
+        mazeView_->setFinalPath(result.coordinates);
+}
+
+void MainWindow::launchExplorer(const Maze& maze, const explorer::Playback* playback) {
+    const auto opened = explorer::launch(maze, playback);
+    if (opened)
+        statusBar()->showMessage("3D view opened.", 5000);
+    else
+        QMessageBox::warning(this, "MazeLab 3D", opened.error);
+}
+
+void MainWindow::openLastRun() {
+    const auto maze = game_.mazeSnapshot();
+    if (maze && run3D_)
+        launchExplorer(*maze, &*run3D_);
+}
+
+void MainWindow::openExplorer() {
+    const auto maze = game_.mazeSnapshot();
+    if (!maze)
+        return;
+    if (!layered_) {
+        launchExplorer(*maze);
+        return;
+    }
+    if (job_ != Job::None)
+        return;
+    control_ = std::make_shared<RunControl>();
+    setBusy(Job::Explore3D);
+    const auto epoch = epoch_;
+    auto reference = std::make_shared<explorer::Playback>();
+    reference->algorithm = SolveAlgorithm::AStar;
+    auto* thread = QThread::create([reference, control = control_, maze = *maze] {
+        SolveConfig config;
+        config.algorithm = SolveAlgorithm::AStar;
+        config.initialState = StateTransition::initialState(maze);
+        reference->search = SearchService::solve(maze, config, *control);
+    });
+    worker_ = thread;
+    connect(thread, &QThread::finished, this, [this, thread, reference, maze = *maze, epoch] {
+        if (epoch != epoch_)
+            return;
+        worker_ = nullptr;
+        thread->deleteLater();
+        control_.reset();
+        setBusy(Job::None);
+        if (mode_ == Mode::Explore && shell_->currentWidget() == workspace_) {
+            badge_->setText("Preview");
+            launchExplorer(maze, reference.get());
+        }
     });
     thread->start();
 }
@@ -689,7 +948,7 @@ void MainWindow::syncPlayback() {
     frontier_->setText(QString::number(s.frontierSize()));
     computeTime_->setText(
         hasResult_ ? QString("%1 ms").arg(searchResult_.metrics.elapsedNs / 1e6, 0, 'f', 2) : "--");
-    const auto selected = static_cast<SolveAlgorithm>(algorithm_->currentData().toInt());
+    const auto selected = hasResult_ ? resultAlgorithm_ : static_cast<SolveAlgorithm>(algorithm_->currentData().toInt());
     const int visibleRows = height() < 800 ? 3 : 5;
     QStringList entries;
     std::vector<StatePayload> states;
@@ -737,7 +996,8 @@ void MainWindow::syncPlayback() {
     moreStates_->setText(remaining           ? QString("+%1 more states").arg(remaining)
                          : entries.isEmpty() ? "Empty"
                                              : "All entries shown");
-    QString status = total == 0               ? "Ready"
+    QString status = pos == total && hasResult_ ? resultStatus(searchResult_.status)
+                     : total == 0               ? "Ready"
                      : pos == 0               ? "Ready"
                      : playback_->isPlaying() ? "Playing"
                      : pos < total            ? "Paused"
@@ -769,10 +1029,13 @@ void MainWindow::syncPlayback() {
     setBusy(job_);
     playButton_->setEnabled(job_ == Job::None && pos < total);
     stepButton_->setEnabled(job_ == Job::None && pos < total);
-    if (mode_ == Mode::Lab) {
+    if (mode_ == Mode::Lab && !layered_) {
         const auto cause = playback_->frameCause();
         if (cause != PlaybackController::FrameCause::Refresh) mazeView_->clearFeedback();
         mazeView_->setReplayState(s);
+        if (pos == total && hasResult_ && searchResult_.status == SearchStatus::Success &&
+            searchResult_.metrics.traceTruncated)
+            mazeView_->setFinalPath(searchResult_.coordinates);
         mazeView_->pauseFeedback(!playback_->isPlaying());
         QString eventText;
         if (s.transition &&
@@ -806,11 +1069,12 @@ void MainWindow::syncPlayback() {
     }
 }
 void MainWindow::requestHint() {
-    if (mode_ != Mode::Explore || !game_.hasMaze() || game_.won())
+    if (mode_ != Mode::Explore || layered_ || job_ != Job::None || !game_.hasMaze() || game_.won())
         return;
     cancelJob();
-    setBusy(Job::Hint);
     control_ = std::make_shared<RunControl>();
+    setBusy(Job::Hint);
+    badge_->setText("Hint Search");
     const auto control = control_;
     const auto epoch = epoch_;
     const auto snapshot = game_;
@@ -841,7 +1105,7 @@ void MainWindow::requestHint() {
     thread->start();
 }
 void MainWindow::movePlayer(Direction direction) {
-    if (job_ == Job::Generate || job_ == Job::Search || game_.won())
+    if (layered_ || !game_.hasMaze() || game_.won())
         return;
     if (job_ == Job::Hint)
         cancelJob();
@@ -896,7 +1160,8 @@ void MainWindow::movePlayer(Direction direction) {
                              game_.won() ? 10000 : 3500);
 }
 bool MainWindow::eventFilter(QObject* object, QEvent* event) {
-    if (mode_ == Mode::Explore && event->type() == QEvent::KeyPress &&
+    if (shell_ && shell_->currentWidget() == workspace_ && !layered_ && mode_ == Mode::Explore &&
+        event->type() == QEvent::KeyPress &&
         QApplication::activeWindow() == this && !QApplication::activeModalWidget()) {
         auto* widget = qobject_cast<QWidget*>(object);
         if (widget && widget->window() == this && !qobject_cast<QLineEdit*>(widget) &&
@@ -923,18 +1188,14 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
     return QMainWindow::eventFilter(object, event);
 }
 void MainWindow::showComparison() {
-    cancelJob();
-    playback_->pause();
-    auto* dialog = new GenerationComparePanel(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowModality(Qt::WindowModal);
-    dialog->show();
+    if (!layered_ && generation_)
+        setLabPage(LabPage::Generation);
 }
 
 void MainWindow::resizeEvent(QResizeEvent* event) {
     QMainWindow::resizeEvent(event);
     QTimer::singleShot(0, this, [this] {
-        if (playback_ && mazeView_)
+        if (playback_ && mazeView_ && !layered_)
             syncPlayback();
     });
 }

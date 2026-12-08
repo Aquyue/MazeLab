@@ -18,6 +18,8 @@ class MazeView final : public QWidget {
   public:
     explicit MazeView(QWidget* parent = nullptr);
     void setMaze(const mazelab::Maze& maze);
+    void setFloor(int floor);
+    int floor() const { return floor_; }
     std::optional<mazelab::Maze> mazeSnapshot() const {
         return maze_;
     }
@@ -53,6 +55,7 @@ class MazeView final : public QWidget {
 
   private:
     std::optional<mazelab::Maze> maze_;
+    int floor_ = 0;
     std::optional<mazelab::MechanismFeedback> feedback_;
     QTimer feedbackTimer_;
     QElapsedTimer feedbackClock_;
@@ -60,7 +63,7 @@ class MazeView final : public QWidget {
     bool feedbackPaused_ = false;
     std::set<mazelab::Position> discovered_, expanded_, frontier_;
     std::optional<mazelab::Position> current_;
-    std::vector<mazelab::Position> path_;
+    std::set<mazelab::Position> path_;
 
     // Game Mode：玩家当前位置
     std::optional<mazelab::Position> playerPosition_;

@@ -249,7 +249,8 @@ SearchResult runSearch(const Maze& maze, const SolveConfig& config, RunControl& 
                         portal = true;
                 if (!portal)
                     h = std::abs(ctx.initial.pos.row - maze.goal.row) +
-                        std::abs(ctx.initial.pos.col - maze.goal.col);
+                        std::abs(ctx.initial.pos.col - maze.goal.col) +
+                        2 * std::abs(ctx.initial.pos.floor - maze.goal.floor);
             }
             ctx.remember(ctx.initial, std::nullopt, 0, h);
             body(ctx);

@@ -8,7 +8,7 @@ using namespace mazelab::test;
 int main(int argc, char** argv) {
     return runMain(argc, argv, [] {
         check("real solver traces preserve metrics, complete-state identity and final path", [] {
-            const auto maze = MazeIO::load(std::filesystem::path(MAZELAB_SOURCE_DIR) /
+            const auto maze = MazeIO::load(std::filesystem::u8path(MAZELAB_SOURCE_DIR) /
                                            "data/demo_mechanics.maze.json");
             CHECK(maze && maze.maze);
             for (auto a : algorithms) {
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
             }
         });
         check("trace truncation remains explicit without inventing omitted state", [] {
-            auto loaded = MazeIO::load(std::filesystem::path(MAZELAB_SOURCE_DIR) /
+            auto loaded = MazeIO::load(std::filesystem::u8path(MAZELAB_SOURCE_DIR) /
                                        "data/demo_perfect.maze.json");
             CHECK(loaded && loaded.maze);
             RunControl control;

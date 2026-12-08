@@ -1,0 +1,6 @@
+{
+"wall":{"mesh":"/Game/Dungeon/Meshes/wall.wall"},
+"wall_cracked":{"mesh":"/Game/Dungeon/Meshes/wall_cracked.wall_cracked"},
+"wall_doorway":{"mesh":"/Game/Dungeon/Meshes/wall_doorway.wall_doorway"},
+"floor_tile_large":{"mesh":"/Game/Dungeon/Meshes/floor_tile_large.floor_tile_large"}
+}

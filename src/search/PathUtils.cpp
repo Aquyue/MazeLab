@@ -74,10 +74,15 @@ ValidationResult PathUtils::validate(const Maze& maze, const SearchResult& resul
 }
 std::string PathUtils::toCoordinateText(const std::vector<Position>& positions) {
     std::ostringstream out;
+    const bool multiFloor = std::any_of(positions.begin(), positions.end(),
+                                       [](Position p) { return p.floor != 0; });
     for (std::size_t i = 0; i < positions.size(); ++i) {
         if (i)
             out << " -> ";
-        out << '(' << positions[i].row << ',' << positions[i].col << ')';
+        out << '(' << positions[i].row << ',' << positions[i].col;
+        if (multiFloor)
+            out << ',' << positions[i].floor;
+        out << ')';
     }
     return out.str();
 }
