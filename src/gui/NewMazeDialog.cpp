@@ -44,26 +44,26 @@ NewMazeDialog::NewMazeDialog(QWidget* parent, bool comparisonOnly, RunLimits lim
                                   : "MazeLab | New Maze / Generation");
     GameTheme::apply(this);
     setStyleSheet(styleSheet() + QString::fromUtf8(R"QSS(
-QLabel[role="generationAlgorithm"] { font-family:"%1"; color:#e5c16e; font-size:27px; font-weight:600; }
-QLabel[role="generationModule"] { font-family:"%1"; color:#a6adba; font-size:14px; }
-QPushButton, QToolButton { padding:5px 9px; min-height:18px; font-size:12px; }
+QLabel[role="generationAlgorithm"] { font-family:"%1"; color:#EBC66F; font-size:20pt; font-weight:600; }
+QLabel[role="generationModule"] { font-family:"%1"; color:#9AA8B8; font-size:12pt; }
+QPushButton, QToolButton { padding:7px 11px; min-height:26px; font-size:12pt; }
 QPushButton[quiet="true"], QToolButton[quiet="true"] { background:transparent; border:1px solid transparent; color:#c6ccd4; }
 QPushButton[quiet="true"]:hover, QToolButton[quiet="true"]:hover { color:#e5c16e; border-color:#665b44; }
 QPushButton#cancelGenerationButton { background:transparent; border-color:#665b44; }
 QRadioButton { spacing:0; background:transparent; }
 QRadioButton::indicator { width:17px; height:17px; border-radius:9px; border:1px solid #7d704e; background:transparent; }
 QRadioButton::indicator:checked { background:#e5c16e; border:1px solid #b49b60; }
-QComboBox, QLineEdit, QSpinBox { padding:4px 7px; min-height:18px; }
+QComboBox, QLineEdit, QSpinBox { padding:6px 8px; min-height:28px; font-size:12pt; }
 QFrame#mazeSettingsPanel { background:#202731; border:1px solid #83714b; border-radius:5px; }
-QPlainTextEdit { background:#1b232d; color:#c8d3df; border:1px solid #414c59; font-family:"Segoe UI"; font-size:12px; }
+QPlainTextEdit { background:#1b232d; color:#D5D9E2; border:1px solid #414c59; font-family:"Segoe UI"; font-size:12pt; }
 )QSS")
                                      .arg(GameTheme::pixelFontFamily()));
     setMinimumSize(760, 540);
     const auto area = screen()->availableGeometry();
     resize(std::min(1440, area.width() - 48), std::min(900, area.height() - 70));
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(36, 18, 36, 16);
-    root->setSpacing(14);
+    root->setContentsMargins(12, 12, 12, 12);
+    root->setSpacing(10);
     auto* title = new QLabel(comparisonOnly ? "MAZELAB  |  GENERATION" : "MAZELAB  |  NEW MAZE");
     title->setProperty("role", "logo");
     title->setObjectName("generationPageTitle");
@@ -201,10 +201,10 @@ QPlainTextEdit { background:#1b232d; color:#c8d3df; border:1px solid #414c59; fo
 }
 void NewMazeDialog::resizeEvent(QResizeEvent* event) {
     QDialog::resizeEvent(event);
-    const int margin = width() < 1000 ? 20 : 36;
+    const int margin = width() < 1000 ? 8 : 12;
     const bool compact = height() < 650;
     layout()->setContentsMargins(margin, compact ? 10 : 18, margin, compact ? 10 : 16);
-    layout()->setSpacing(compact ? 8 : 14);
+    layout()->setSpacing(compact ? 7 : 10);
 }
 void NewMazeDialog::updateSummary() {
     summary_->setText(QString("%1 × %2 · %3")

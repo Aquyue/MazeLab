@@ -6,7 +6,7 @@
 #include <cmath>
 using namespace mazelab;
 namespace {
-const QColor gold("#e5c16e"), muted("#9da7b5"), ink("#e7e4db");
+const QColor gold("#EBC66F"), muted("#9AA8B8"), ink("#D5D9E2");
 void arrow(QPainter& p, QPointF a, QPointF b, bool active = false) {
     p.setPen(QPen(active ? gold : QColor("#67717d"), 1.25));
     p.drawLine(a, b);
@@ -26,9 +26,9 @@ void node(QPainter& p, QRectF box, const QString& label, bool active) {
 } // namespace
 GenerationStructureView::GenerationStructureView(bool prim, QWidget* parent)
     : QWidget(parent), prim_(prim) {
-    setMinimumSize(210, 96);
+    setMinimumSize(210, 110);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setFixedHeight(96);
+    setFixedHeight(132);
     setToolTip(prim ? "Real heap array links: children of index i are 2i+1 and 2i+2. Only the "
                       "first three entries are drawn; Details contains the complete array. "
                       "Adjusting frames may violate heap order."
@@ -119,7 +119,7 @@ void GenerationStructureView::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     p.scale(1, height() / 96.0);
     auto body = font();
-    body.setPixelSize(12);
+    body.setPixelSize(14);
     p.setFont(body);
     if (!state_) {
         p.setPen(muted);
@@ -156,7 +156,7 @@ void GenerationStructureView::paintEvent(QPaintEvent*) {
             if (change) {
                 p.setPen(gold);
                 auto small = body;
-                small.setPixelSize(10);
+                small.setPixelSize(12);
                 p.setFont(small);
                 QString operation;
                 if (event_->kind == StepKind::HeapPop)
@@ -200,7 +200,7 @@ void GenerationStructureView::paintEvent(QPaintEvent*) {
         }
         p.setPen(muted);
         auto small = body;
-        small.setPixelSize(10);
+        small.setPixelSize(12);
         p.setFont(small);
         p.drawText(QRectF(left, 74, right - left, 18), Qt::AlignCenter,
                    "DSU internal parent links");

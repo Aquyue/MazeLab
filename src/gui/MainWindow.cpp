@@ -5,6 +5,7 @@
 #include "gui/MazeView.h"
 #include "gui/NewMazeDialog.h"
 #include "gui/GenerationComparePanel.h"
+#include "gui/AlgorithmComparePanel.h"
 #include "app/MazeWorkflow.h"
 #include "common/MazeIO.h"
 #include "search/SearchService.h"
@@ -61,7 +62,9 @@ QLabel* createMetric(QGridLayout* grid, int index, const QString& title, const c
     auto* v = new QVBoxLayout(card);
     v->setContentsMargins(framed ? 12 : 7, framed ? 10 : 5, framed ? 12 : 7, framed ? 10 : 5);
     v->setSpacing(4);
-    v->addWidget(label(title));
+    auto* caption = label(title);
+    caption->setProperty("role", "metricLabel");
+    v->addWidget(caption);
     auto* value = label("0", "value");
     value->setObjectName(name);
     v->addWidget(value);
@@ -182,13 +185,23 @@ void MainWindow::buildUi() {
     auto* change = button("Change Maze", "changeMazeButton");
     tools->addWidget(change);
     tools->addStretch();
-    auto* compare = button("Compare", "compareButton");
+    auto* compare = button("Generation Compare", "compareButton");
     compare->setToolTip("Compare Kruskal and Prim generation algorithms");
     tools->addWidget(compare);
+    auto* performance = button("Performance Analysis", "performanceAnalysisButton");
+    tools->addWidget(performance);
     root->addWidget(toolbar_);
     connect(runButton_, &QPushButton::clicked, this, &MainWindow::solveMaze);
     connect(change, &QPushButton::clicked, this, &MainWindow::newMaze);
     connect(compare, &QPushButton::clicked, this, &MainWindow::showComparison);
+    connect(performance, &QPushButton::clicked, this, [this] {
+        cancelJob();
+        playback_->pause();
+        auto* dialog = new AlgorithmComparePanel(mazeView_->mazeSnapshot(), this, game_.state());
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowModality(Qt::WindowModal);
+        dialog->show();
+    });
     connect(algorithm_, &QComboBox::currentIndexChanged, this, [this] {
         cancelJob();
         hasResult_ = false;
@@ -204,6 +217,7 @@ void MainWindow::buildUi() {
     mapLayout->setSpacing(8);
     auto* caption = new QHBoxLayout;
     heading_ = label("EXPLORING", "title");
+    heading_->setProperty("role", "labHeading");
     badge_ = label("Ready");
     badge_->setObjectName("statusBadge");
     mapInfo_ = label("");
@@ -222,7 +236,7 @@ void MainWindow::buildUi() {
     body->addWidget(canvas, 3);
     sidebar_ = new QStackedWidget;
     sidebar_->setProperty("panel", true);
-    sidebar_->setMinimumWidth(265);
+    sidebar_->setMinimumWidth(285);
     sidebar_->setMaximumWidth(390);
     body->addWidget(sidebar_, 1);
     auto createSide = [this]() {
@@ -241,6 +255,8 @@ void MainWindow::buildUi() {
     auto* game = createSide();
     auto* newButton = button("New Maze", "newMazeButton", true);
     auto* restart = button("Restart", "restartButton");
+    newButton->setMinimumHeight(42);
+    restart->setMinimumHeight(42);
     game->addWidget(newButton);
     game->addWidget(restart);
     connect(newButton, &QPushButton::clicked, this, &MainWindow::newMaze);
@@ -265,8 +281,9 @@ void MainWindow::buildUi() {
     game->addWidget(inventoryIcons_);
     inventory_ = label("Empty");
     inventory_->setObjectName("inventoryLabel");
+    inventory_->setProperty("role", "inventoryText");
     inventory_->setWordWrap(true);
-    inventory_->setMinimumHeight(32);
+    inventory_->setMinimumHeight(54);
     game->addWidget(inventory_);
     hintButton_ = button("Hint", "hintButton");
     game->addWidget(hintButton_);
@@ -290,7 +307,7 @@ void MainWindow::buildUi() {
     guide->addWidget(controlText, 1);
     game->addLayout(guide);
     auto* inspector = createSide();
-    inspector->addWidget(label("RUN INSPECTOR", "title"));
+    inspector->addWidget(label("RUN INSPECTOR", "labHeading"));
     auto* runGrid = new QGridLayout;
     runGrid->setSpacing(4);
     discovered_ = createMetric(runGrid, 0, "Discovered", "discoveredValue", false);
@@ -302,16 +319,16 @@ void MainWindow::buildUi() {
     stateInfo_ = label("Current State: None");
     stateInfo_->setObjectName("mechanismStateLabel");
     stateInfo_->setWordWrap(true);
-    stateInfo_->setStyleSheet("font-size: 12px; color: #ddcfa7;");
+    stateInfo_->setProperty("role", "inspectorNote");
     inspector->addWidget(stateInfo_);
-    structureTitle_ = label("QUEUE - FIFO", "title");
+    structureTitle_ = label("QUEUE - FIFO", "queueTitle");
     inspector->addWidget(structureTitle_);
     for (int i = 0; i < 5; ++i) {
         auto* entry = label("-");
         entry->setProperty("entry", true);
         entry->setObjectName(QString("structureRow%1").arg(i));
         entry->setAlignment(Qt::AlignCenter);
-        entry->setMinimumHeight(24);
+        entry->setMinimumHeight(34);
         inspector->addWidget(entry);
         structureRows_.push_back(entry);
     }

@@ -20,6 +20,7 @@
 #include <QMouseEvent>
 #include <QResizeEvent>
 #include <QScrollBar>
+#include <QScrollArea>
 #include <algorithm>
 using namespace mazelab;
 namespace {
@@ -91,7 +92,7 @@ class GenerationLegend final : public QWidget {
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         auto f = font();
-        f.setPixelSize(11);
+        f.setPixelSize(13);
         p.setFont(f);
         const QString component = prim ? "Growing Region" : "Connected Component";
         const int first = p.fontMetrics().horizontalAdvance("Active Edge") + 28;
@@ -183,13 +184,21 @@ GenerationPreviewWidget::GenerationPreviewWidget(QWidget* parent) : QWidget(pare
     setObjectName("generationPreview");
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(14);
-    auto* columns = new QHBoxLayout;
-    columns->setSpacing(26);
+    root->setSpacing(10);
+    auto* mapsScroll = new QScrollArea(this);
+    mapsScroll->setObjectName("generationMapsScrollArea");
+    mapsScroll->setWidgetResizable(true);
+    mapsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    mapsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    auto* mapsContent = new QWidget;
+    auto* columns = new QHBoxLayout(mapsContent);
+    columns->setContentsMargins(0, 0, 0, 0);
+    columns->setSpacing(14);
     auto* group = new QButtonGroup(this);
     for (int s = 0; s < 2; ++s) {
         panels_[s] = new SelectionPanel;
         panels_[s]->setObjectName(s ? "primGenerationPanel" : "kruskalGenerationPanel");
+        panels_[s]->setProperty("generationPanel", true);
         auto* col = new QVBoxLayout(panels_[s]);
         col->setContentsMargins(16, 12, 16, 10);
         col->setSpacing(8);
@@ -270,7 +279,8 @@ GenerationPreviewWidget::GenerationPreviewWidget(QWidget* parent) : QWidget(pare
         }
         columns->addWidget(panels_[s], 1);
     }
-    root->addLayout(columns, 1);
+    mapsScroll->setWidget(mapsContent);
+    root->addWidget(mapsScroll, 1);
     auto* separator = new QFrame;
     separator->setFrameShape(QFrame::HLine);
     separator->setStyleSheet("color:#414c59;");
@@ -355,12 +365,12 @@ void GenerationPreviewWidget::setFooterActions(QWidget* cancel, QWidget* use) {
 void GenerationPreviewWidget::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     const bool compact = height() < 490 || width() < 950;
-    layout()->setSpacing(compact ? 8 : 14);
+    layout()->setSpacing(compact ? 7 : 10);
     for (int s = 0; s < 2; ++s) {
         panels_[s]->layout()->setContentsMargins(compact ? 12 : 16, compact ? 8 : 12,
                                                  compact ? 12 : 16, compact ? 8 : 10);
         panels_[s]->layout()->setSpacing(compact ? 5 : 8);
-        graphs_[s]->setFixedHeight(compact ? 80 : 96);
+        graphs_[s]->setFixedHeight(compact ? 110 : 132);
         actions_[s]->setFixedHeight(compact ? 20 : 23);
     }
 }
