@@ -500,7 +500,7 @@ void verifyMechanismFeedback(const QString& tempPath) {
         auto solution=SearchService::solve(generated,{},solveControl);
         REQUIRE(solution.status==SearchStatus::Success);
         oracle.loadMaze(generated);
-        std::set<FeedbackKind> observed;
+        bool seenKey = false, seenSwitch = false;
         view->pauseFeedback(true);
         const QString prefix=generator==0 ? "Kruskal42-" : "Prim42-";
         for(const auto& step:solution.moves) {
@@ -510,13 +510,19 @@ void verifyMechanismFeedback(const QString& tempPath) {
             const auto key=d==Direction::Up ? Qt::Key_Up : d==Direction::Down ? Qt::Key_Down :
                            d==Direction::Left ? Qt::Key_Left : Qt::Key_Right;
             REQUIRE(move(d,key));
-            if(view->feedback()) {
-                observed.insert(view->feedback()->kind);
-                capture(prefix+QString::number(static_cast<int>(view->feedback()->kind)));
+            const auto expected = feedbackForMove(generated, step);
+            REQUIRE(bool(view->feedback()) == bool(expected));
+            if (expected) {
+                const auto actual = view->feedback()->kind;
+                REQUIRE(actual == expected->kind);
+                seenKey |= actual == FeedbackKind::Key;
+                seenSwitch |= actual == FeedbackKind::Switch;
+                capture(prefix + QString::number(static_cast<int>(actual)));
             }
         }
-        REQUIRE(observed.count(FeedbackKind::Key) && observed.count(FeedbackKind::Switch) &&
-                observed.count(FeedbackKind::Trap) && observed.count(FeedbackKind::Portal));
+        // The fixture above exercises optional traps and portals. Generated solutions
+        // may legitimately avoid them, but must still use both mandatory controls.
+        REQUIRE(seenKey && seenSwitch);
         REQUIRE(oracle.won());
         lab->click();
         child<QComboBox>(window,"algorithmComboBox")->setCurrentIndex(0);

@@ -153,6 +153,35 @@ int main(int argc, char** argv) {
                                               [](const StepEvent&) {});
             CHECK(result.metrics.traceTruncated && PathUtils::validate(maze, result));
         });
+        check("previously crowded seeds disperse mechanics and remain deterministic", [] {
+            for (auto algorithm : {GenerateAlgorithm::Kruskal, GenerateAlgorithm::Prim}) {
+                WorkflowConfig config;
+                config.generation = custom(20, algorithm,
+                                           algorithm == GenerateAlgorithm::Kruskal ? 20u : 68u);
+                config.generation.comparisonMode = ComparisonMode::Effect;
+                config.mechanics.enabled = true;
+                RunControl control;
+                const auto first = MazeWorkflow::generate(config, control);
+                CHECK(first.maze && first.validationStatus == SearchStatus::Success);
+                CHECK(SpecialLayout::validateProgression(*first.maze));
+                const auto items = first.maze->specials();
+                CHECK(items.size() == 8);
+                for (int row = 0; row <= 16; ++row)
+                    for (int col = 0; col <= 16; ++col)
+                        CHECK(std::count_if(items.begin(), items.end(), [&](const auto& item) {
+                            return item.at.row >= row && item.at.row < row + 4 &&
+                                   item.at.col >= col && item.at.col < col + 4;
+                        }) <= 2);
+                for (const auto& item : items)
+                    for (auto direction : directions)
+                        CHECK(!first.maze->contains(adjacent(item.at, direction)) ||
+                              !first.maze->cell(adjacent(item.at, direction)).special);
+                control = RunControl{};
+                const auto repeated = MazeWorkflow::generate(config, control);
+                CHECK(repeated.maze);
+                CHECK(MazeIO::serialize(*first.maze) == MazeIO::serialize(*repeated.maze));
+            }
+        });
         check("SharedWeights identical MST across dimensions, seeds and start positions", [] {
             for (int size : {1, 2, 10, 30, 60})
                 for (auto seed : {0u, 42u, 43u}) {

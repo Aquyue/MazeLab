@@ -66,49 +66,40 @@ WorkflowResult MazeWorkflow::finishBase(GenerateResult generated, const Mechanic
             }
             auto seed =
                 result.base.actualConfig.seed + static_cast<std::uint32_t>(attempt) * 0x85EBCA6Bu;
-            std::optional<Maze> candidate;
-            if (mechanics.enabled) {
-                ++result.layoutAttempts;
-                result.layoutSeed = seed;
-                auto layout = SpecialLayout::place(base, mechanics, seed, &control);
-                if (layout.status == GenerationStatus::LayoutUnsolvable) {
+            auto validate = [&](const Maze& candidate) -> ProgressionValidation {
+                auto checked = SearchService::validateSolvable(candidate, control);
+                result.validationStatus = checked.status;
+                if (checked.status == SearchStatus::NoPath) {
+                    ++noPathFailures;
+                    lastFailure = checked.message;
+                    return {GenerationStatus::LayoutUnsolvable, checked.message};
+                }
+                return {generationStatus(checked.status), checked.message};
+            };
+            if (!mechanics.enabled) {
+                const auto checked = validate(base);
+                result.status = checked.status == GenerationStatus::LayoutUnsolvable
+                                    ? GenerationStatus::InternalError : checked.status;
+                result.message = checked.message;
+                if (checked)
+                    result.maze = base;
+                return result;
+            }
+            ++result.layoutAttempts;
+            result.layoutSeed = seed;
+            const auto priorNoPath = noPathFailures;
+            auto layout = SpecialLayout::place(base, mechanics, seed, &control, validate);
+            if (layout.status == GenerationStatus::LayoutUnsolvable) {
+                if (noPathFailures == priorNoPath) {
                     ++constructionFailures;
                     lastFailure = layout.message;
-                    continue;
                 }
-                if (layout.status != GenerationStatus::Success) {
-                    result.status = layout.status;
-                    result.message = layout.message;
-                    return result;
-                }
-                if (!layout.maze) {
-                    result.status = GenerationStatus::InternalError;
-                    result.message = "layout returned success without a maze";
-                    return result;
-                }
-                candidate = std::move(layout.maze);
-            } else
-                candidate = base;
-            auto valid = SearchService::validateSolvable(*candidate, control);
-            result.validationStatus = valid.status;
-            if (valid.status == SearchStatus::Success) {
-                result.status = GenerationStatus::Success;
-                result.maze = std::move(candidate);
-                result.message.clear();
-                return result;
+                continue;
             }
-            if (valid.status != SearchStatus::NoPath) {
-                result.status = generationStatus(valid.status);
-                result.message = valid.message;
-                return result;
-            }
-            ++noPathFailures;
-            lastFailure = valid.message;
-            if (!mechanics.enabled) {
-                result.status = GenerationStatus::InternalError;
-                result.message = "generated base unexpectedly has no path";
-                return result;
-            }
+            result.status = layout.status;
+            result.message = std::move(layout.message);
+            result.maze = std::move(layout.maze);
+            return result;
         }
         result.status = GenerationStatus::LayoutUnsolvable;
         result.message =

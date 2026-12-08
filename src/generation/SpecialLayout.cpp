@@ -1,8 +1,8 @@
 #include "generation/SpecialLayout.h"
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <exception>
-#include <numeric>
 #include <queue>
 #include <random>
 #include <tuple>
@@ -34,10 +34,7 @@ struct Random {
         } while (value < threshold);
         return value % bound;
     }
-    template <class T> void shuffle(std::vector<T>& values) {
-        for (std::size_t n = values.size(); n > 1; --n)
-            std::swap(values[n - 1], values[pick(n)]);
-    }
+
 };
 struct Graph {
     const Maze& maze;
@@ -173,6 +170,111 @@ struct Graph {
         return distance;
     }
 };
+// Score only same-floor neighbors for visual spacing. Floor occupancy has its own penalty.
+class LayoutSpacing {
+    struct Nearby {
+        int nearest;
+        bool crowded = false;
+    };
+
+  public:
+    explicit LayoutSpacing(const Maze& base)
+        : base(base), occupied(base.slotCount(), false), target(std::clamp(std::min(base.rows(), base.cols()) / 5, 1, 6)) {}
+
+    int score(Position p) const {
+        const auto near = nearby(p);
+        int endpointDistance = target;
+        for (auto endpoint : {base.start, base.goal})
+            if (endpoint.floor == p.floor)
+                endpointDistance = std::min(endpointDistance, planarDistance(p, endpoint));
+        return 35 * std::min(near.nearest, target) / target + 15 * endpointDistance / target
+               - 40 * std::max(0, target - near.nearest) - 100 * near.crowded
+               - (base.floors() > 1 ? 24 * floors[p.floor] : 0);
+    }
+
+    void add(Position p) {
+        const auto near = nearby(p);
+        crowded += near.crowded;
+        adjacent += near.nearest == 1;
+        shortfall += std::max(0, target - near.nearest);
+        floorPairs += floors[p.floor]++;
+        positions.push_back(p);
+        occupied[base.index(p)] = true;
+    }
+
+    auto rank() const {
+        return std::make_tuple(crowded, adjacent, floorPairs, shortfall);
+    }
+
+  private:
+    static int planarDistance(Position a, Position b) {
+        return std::abs(a.row - b.row) + std::abs(a.col - b.col);
+    }
+
+    Nearby nearby(Position p) const {
+        Nearby result{std::max(2, target)};
+        // At most 48 other cells fit inside the surrounding 7x7 square.
+        std::array<Position, 48> neighbors{};
+        std::size_t count = 0;
+        auto visit = [&](Position q) {
+            if (q.floor != p.floor || q == p)
+                return;
+            result.nearest = std::min(result.nearest, planarDistance(p, q));
+            if (std::abs(p.row - q.row) >= 4 || std::abs(p.col - q.col) >= 4)
+                return;
+            for (std::size_t i = 0; i < count && !result.crowded; ++i) {
+                const auto r = neighbors[i];
+                result.crowded = std::max({p.row, q.row, r.row}) - std::min({p.row, q.row, r.row}) < 4
+                              && std::max({p.col, q.col, r.col}) - std::min({p.col, q.col, r.col}) < 4;
+            }
+            neighbors[count++] = q;
+        };
+        if (positions.size() <= 32) {
+            for (auto q : positions)
+                visit(q);
+        } else {
+            const int radius = std::max(3, target - 1);
+            for (int row = std::max(0, p.row - radius);
+                 row <= std::min(base.rows() - 1, p.row + radius); ++row)
+                for (int col = std::max(0, p.col - radius);
+                     col <= std::min(base.cols() - 1, p.col + radius); ++col) {
+                    const Position q{row, col, p.floor};
+                    if (occupied[base.index(q)])
+                        visit(q);
+                }
+        }
+        return result;
+    }
+
+    const Maze& base;
+    std::vector<bool> occupied;
+    int target;
+    std::vector<Position> positions;
+    std::array<int, 4> floors{};
+    int crowded = 0, adjacent = 0, floorPairs = 0, shortfall = 0;
+};
+
+template <class Score>
+int choosePosition(const std::vector<int>& candidates, Random& random, Score score,
+                   std::size_t sampleLimit = 0) {
+    const auto count = sampleLimit == 0 ? candidates.size()
+                                        : std::min(sampleLimit, candidates.size());
+    const auto offset = random.pick(candidates.size());
+    int selected = -1, best = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto index = count == candidates.size()
+                               ? (i + offset) % candidates.size()
+                               : random.pick(candidates.size());
+        const int candidate = candidates[index];
+        const int value = score(candidate) + static_cast<int>(random.pick(31));
+        if (selected < 0 || value > best) {
+            selected = candidate;
+            best = value;
+        }
+    }
+    return selected;
+}
+
 bool validCounts(const MechanicsConfig& c, int available, std::string& error) {
     if (c.keyDoorPairs < 0 || c.switchGatePairs < 0 || c.portalPairs < 0 || c.traps < 0) {
         error = "Mechanism counts must not be negative.";
@@ -205,7 +307,8 @@ std::vector<Control> controls(const MechanicsConfig& c) {
         result.push_back({SpecialKind::Gate, SpecialKind::Switch, i});
     return result;
 }
-std::vector<int> chooseBarriers(const Graph& g, int stages, Random& random) {
+std::vector<int> chooseBarriers(const Graph& g, int stages, Random& random,
+                                LayoutSpacing& spacing) {
     const int length = static_cast<int>(g.path.size()) - 1;
     if (length < 1)
         return {};
@@ -243,20 +346,23 @@ std::vector<int> chooseBarriers(const Graph& g, int stages, Random& random) {
     std::vector<int> selected;
     int previous = -1;
     for (int remaining = stages; remaining > 0; --remaining) {
-        std::vector<int> candidates, degreeTwo;
+        std::vector<int> candidates;
         const int first = std::max(previous + 2, nextBranch[previous + 1] + 1);
         for (int b = first; b < length; ++b)
             if (g.maze.acceptsSpecial(g.position(g.path[b])) &&
                 possible[remaining - 1][b + 1]) {
                 candidates.push_back(b);
-                if (g.edges[g.path[b]].size() == 2)
-                    degreeTwo.push_back(b);
             }
-        if (!degreeTwo.empty())
-            candidates = std::move(degreeTwo);
-        // Prefer the interior of the feasible range, without fixed map positions.
-        std::size_t trim = candidates.size() >= 6 ? candidates.size() / 5 : 0;
-        const int chosen = candidates[trim + random.pick(candidates.size() - 2 * trim)];
+        const int stage = stages - remaining;
+        // Spaced progress targets are preferences. The DP retains all legal cuts.
+        const int target = length * (stage + 1) / (stages + 1);
+        const int chosen = choosePosition(candidates, random, [&](int cut) {
+            const auto vertex = g.path[cut];
+            return spacing.score(g.position(vertex))
+                   - 135 * std::abs(cut - target) / length
+                   + (g.edges[vertex].size() == 2 ? 12 : 0);
+        });
+        spacing.add(g.position(g.path[chosen]));
         selected.push_back(chosen);
         previous = chosen;
     }
@@ -342,7 +448,7 @@ ProgressionValidation progression(const Maze& maze, RunControl* control) {
 }
 } // namespace
 LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, std::uint32_t seed,
-                                  RunControl* control) {
+                                  RunControl* control, const SolverValidation& validate) {
     try {
         poll(control);
         const auto structure = base.validateStructure();
@@ -359,8 +465,14 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
         if (!base.specials().empty())
             return {GenerationStatus::InvalidInput, std::nullopt,
                     "Layout requires a base without existing special elements."};
-        if (c.empty())
+        if (c.empty()) {
+            if (validate) {
+                const auto checked = validate(base);
+                if (!checked)
+                    return {checked.status, std::nullopt, checked.message};
+            }
             return {GenerationStatus::Success, base, {}};
+        }
         const auto tasks = controls(c);
         if (!tasks.empty() && !base.validateBase())
             return {GenerationStatus::LayoutUnsolvable, std::nullopt,
@@ -370,10 +482,40 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
             return {GenerationStatus::LayoutUnsolvable, std::nullopt,
                     "The base start and goal are disconnected."};
         Random random(seed);
-        // A bounded number of topological proposals within one reproducible seed.
-        for (int proposal = 0; proposal < 24; ++proposal) {
+        constexpr int proposalCount = 24, batchSize = 10;
+        struct Candidate {
+            std::tuple<int, int, int, int> rank;
+            Maze maze;
+        };
+        std::vector<Candidate> candidates;
+        auto bestValid = [&]() -> std::optional<LayoutResult> {
+            std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+                return a.rank < b.rank;
+            });
+            for (auto& candidate : candidates) {
+                poll(control);
+                const auto counts = validateLayout(candidate.maze, c);
+                if (!counts)
+                    return LayoutResult{GenerationStatus::InternalError, std::nullopt, counts.message};
+                const auto quality = progression(candidate.maze, control);
+                if (!quality)
+                    continue;
+                if (validate) {
+                    const auto playable = validate(candidate.maze);
+                    if (playable.status == GenerationStatus::LayoutUnsolvable)
+                        continue;
+                    if (!playable)
+                        return LayoutResult{playable.status, std::nullopt, playable.message};
+                }
+                return LayoutResult{GenerationStatus::Success, std::move(candidate.maze), {}};
+            }
+            candidates.clear();
+            return std::nullopt;
+        };
+        for (int proposal = 0; proposal < proposalCount; ++proposal) {
             poll(control);
-            const auto cuts = chooseBarriers(g, static_cast<int>(tasks.size()), random);
+            LayoutSpacing spacing(base);
+            const auto cuts = chooseBarriers(g, static_cast<int>(tasks.size()), random, spacing);
             if (cuts.size() != tasks.size())
                 return {GenerationStatus::LayoutUnsolvable, std::nullopt,
                         "The main path has too few separated side branches for all requested "
@@ -389,25 +531,24 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
             int previous = -1;
             bool rejected = false;
             for (std::size_t stage = 0; stage < tasks.size(); ++stage) {
-                std::vector<int> candidates, deep, otherFloor;
+                poll(control);
+                std::vector<int> triggers;
                 for (int v = 0; v < g.count; ++v)
                     if (g.pathIndex[v] < 0 && g.owner[v] > previous && g.owner[v] < cuts[stage] &&
-                        g.edges[v].size() == 1 && base.acceptsSpecial(g.position(v))) {
-                        candidates.push_back(v);
-                        if (g.branchDepth[v] >= 2)
-                            deep.push_back(v);
-                        if (g.position(v).floor != g.position(g.path[cuts[stage]]).floor)
-                            otherFloor.push_back(v);
-                    }
-                if (!otherFloor.empty())
-                    candidates = std::move(otherFloor);
-                else if (!deep.empty())
-                    candidates = std::move(deep);
-                if (candidates.empty()) {
+                        g.edges[v].size() == 1 && base.acceptsSpecial(g.position(v)))
+                        triggers.push_back(v);
+                if (triggers.empty()) {
                     rejected = true;
                     break;
                 }
-                const int trigger = candidates[random.pick(candidates.size())];
+                const auto barrier = g.position(g.path[cuts[stage]]);
+                const int trigger = choosePosition(triggers, random, [&](int v) {
+                    const auto p = g.position(v);
+                    const int detour = cuts[stage] - g.owner[v] + g.branchDepth[v];
+                    return spacing.score(p) + 4 * std::min(g.branchDepth[v], 5)
+                           + std::min(detour, 20) + (p.floor != barrier.floor ? 12 : 0);
+                });
+                spacing.add(g.position(trigger));
                 maze.setSpecial({tasks[stage].trigger, g.position(trigger), tasks[stage].id});
                 for (int v = trigger;; v = g.branchParent[v]) {
                     protectedCells[v] = true;
@@ -437,24 +578,32 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
                 }
                 if (!spanning.empty() && id % 2 == 0)
                     eligible = std::move(spanning);
-                auto& pool = groups[eligible[random.pick(eligible.size())]];
-                const int first = pool[random.pick(pool.size())];
+                std::vector<int> firstEndpoints;
+                for (int region : eligible)
+                    firstEndpoints.insert(firstEndpoints.end(), groups[region].begin(), groups[region].end());
+                const int first = choosePosition(firstEndpoints, random,
+                                                 [&](int v) { return spacing.score(g.position(v)); }, 96);
+                const auto firstPosition = g.position(first);
+                spacing.add(firstPosition);
                 const auto distance = g.distances(first, blocked);
                 std::vector<int> second, far, otherFloor;
-                for (int v : pool)
+                for (int v : groups[labels[first]])
                     if (v != first) {
                         second.push_back(v);
                         if (distance[v] >= 3)
                             far.push_back(v);
-                        if (g.position(v).floor != g.position(first).floor)
+                        if (g.position(v).floor != firstPosition.floor)
                             otherFloor.push_back(v);
                     }
                 if (!otherFloor.empty() && id % 2 == 0)
                     second = std::move(otherFloor);
                 else if (!far.empty())
                     second = std::move(far);
-                const int last = second[random.pick(second.size())];
-                maze.setSpecial({SpecialKind::Portal, g.position(first), id});
+                const int last = choosePosition(second, random, [&](int v) {
+                    return spacing.score(g.position(v)) + 2 * std::min(distance[v], 20);
+                });
+                spacing.add(g.position(last));
+                maze.setSpecial({SpecialKind::Portal, firstPosition, id});
                 maze.setSpecial({SpecialKind::Portal, g.position(last), id});
             }
             if (rejected)
@@ -468,32 +617,37 @@ LayoutResult SpecialLayout::place(const Maze& base, const MechanicsConfig& c, st
             for (int k = 0; k < g.count; ++k)
                 if (!free[k].empty())
                     regionOrder.push_back(k);
-            random.shuffle(regionOrder);
-            for (auto& pool : free)
-                random.shuffle(pool);
+            // Rotate among available regions, then prefer sparse cells in the chosen region.
+            std::size_t nextRegion = regionOrder.empty() ? 0 : random.pick(regionOrder.size());
             for (int i = 0; i < c.traps; ++i) {
                 poll(control);
                 if (regionOrder.empty()) {
                     rejected = true;
                     break;
                 }
-                const int region = regionOrder.front();
-                const int v = free[region].back();
-                free[region].pop_back();
+                auto& pool = free[regionOrder[nextRegion]];
+                const int v = choosePosition(pool, random,
+                                             [&](int v) { return spacing.score(g.position(v)); }, 48);
+                spacing.add(g.position(v));
                 maze.setSpecial({SpecialKind::Trap, g.position(v), 0, c.trapPenalty});
-                regionOrder.erase(regionOrder.begin());
-                if (!free[region].empty())
-                    regionOrder.push_back(region);
+                *std::find(pool.begin(), pool.end(), v) = pool.back();
+                pool.pop_back();
+                if (pool.empty())
+                    regionOrder.erase(regionOrder.begin() + nextRegion);
+                else
+                    ++nextRegion;
+                if (nextRegion == regionOrder.size())
+                    nextRegion = 0;
             }
             if (rejected)
                 continue;
-            const auto counts = validateLayout(maze, c);
-            if (!counts)
-                return {GenerationStatus::InternalError, std::nullopt, counts.message};
-            const auto quality = progression(maze, control);
-            if (quality.status == GenerationStatus::Success)
-                return {GenerationStatus::Success, std::move(maze), {}};
+            candidates.push_back({spacing.rank(), std::move(maze)});
+            if (candidates.size() == batchSize)
+                if (auto best = bestValid())
+                    return std::move(*best);
         }
+        if (auto best = bestValid())
+            return std::move(*best);
         return {GenerationStatus::LayoutUnsolvable, std::nullopt,
                 "No staged layout could fit the requested portals and controls within 24 bounded "
                 "proposals."};
