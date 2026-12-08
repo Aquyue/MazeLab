@@ -9,6 +9,7 @@
 #include <QFrame>
 #include <QRadioButton>
 #include "gui/GenerationComparePanel.h"
+#include "gui/AlgorithmComparePanel.h"
 #include "gui/PlaybackController.h"
 #include "common/MazeIO.h"
 #include "search/SearchService.h"
@@ -23,8 +24,11 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSlider>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
@@ -470,6 +474,31 @@ void verifyMechanismFeedback(const QString& tempPath) {
     window.close();
     std::cout<<"PASS mechanism feedback, real movement costs, five-algorithm branch state, seek and cleanup\n";
 }
+void verifyPerformanceAnalysisCaptures(const Maze& maze) {
+    AlgorithmComparePanel dialog(maze, nullptr, SearchState{maze.start, 0, 0});
+    dialog.resize(1540, 900);
+    dialog.show();
+    QTest::qWait(40);
+    const auto captures = QStringLiteral(MAZELAB_CAPTURE_DIR) + "/performance-analysis";
+    QDir().mkpath(captures);
+    REQUIRE(dialog.grab().save(captures + "/performance-initial.png"));
+    child<QPushButton>(dialog, "runComparisonButton")->click();
+    until([&] { return child<QPushButton>(dialog, "exportComparisonCsvButton")->isEnabled(); });
+    auto* results = child<QTableWidget>(dialog, "performanceResultsTable");
+    REQUIRE(results->rowCount() == 5);
+    for (int row = 0; row < 5; ++row)
+        REQUIRE(results->item(row, 8)->text() != "Not run");
+    REQUIRE(dialog.grab().save(captures + "/performance-results.png"));
+    auto* scroll = child<QScrollArea>(dialog, "analysisScrollArea");
+    scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+    QTest::qWait(30);
+    REQUIRE(dialog.grab().save(captures + "/performance-path-previews.png"));
+    dialog.resize(1280, 720);
+    scroll->verticalScrollBar()->setValue(0);
+    QTest::qWait(30);
+    REQUIRE(dialog.grab().save(captures + "/performance-1280x720.png"));
+    std::cout << "PASS Performance Analysis five-algorithm results, scroll and visual captures\n";
+}
 int main(int argc, char** argv) {
     std::cout.setf(std::ios::unitbuf);
     std::cerr.setf(std::ios::unitbuf);
@@ -515,6 +544,7 @@ int main(int argc, char** argv) {
         verifyGenerationVisuals();
         verifyGenerationPreview();
         verifyMechanismFeedback(temp.path());
+        verifyPerformanceAnalysisCaptures(*input.maze);
         std::cout << "START production MainWindow\n";
         MainWindow window;
         window.resize(1280, 720);
@@ -716,6 +746,8 @@ int main(int argc, char** argv) {
             child<GenerationPreviewWidget>(*compare,"generationPreview")->skipToEnd();
             REQUIRE(child<GenerationPreviewWidget>(*compare,"generationPreview")->timeline().ended());
         }
+        const auto generationCapture = QStringLiteral(MAZELAB_CAPTURE_DIR) + "/generation-compare.png";
+        REQUIRE(compare->grab().save(generationCapture));
         compare->close();
         QTest::qWait(20);
         std::cout << "PASS generation comparison in Effect and SharedWeights modes\n";
