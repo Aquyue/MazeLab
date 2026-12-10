@@ -8,6 +8,11 @@
 
 using namespace mazelab;
 
+namespace {
+constexpr float ExploreLookSpeed = .192f;
+constexpr double OrbitLookSpeed = .396;
+}
+
 AMazeExplorer::AMazeExplorer() {
     PrimaryActorTick.bCanEverTick = true;
     Capsule = CreateDefaultSubobject<UCapsuleComponent>(TEXT("Body"));
@@ -44,21 +49,21 @@ void AMazeExplorer::SetupPlayerInputComponent(UInputComponent* Input) {
 }
 void AMazeExplorer::LookX(float V) {
     if (Dungeon && Dungeon->AlgorithmView) {
-        OrbitYaw += V * .33;
+        OrbitYaw += V * OrbitLookSpeed;
         if (V != 0)
             ApplyOrbit();
         return;
     }
-    AddActorLocalRotation(FRotator(0, V * .16f, 0));
+    AddActorLocalRotation(FRotator(0, V * ExploreLookSpeed, 0));
 }
 void AMazeExplorer::LookY(float V) {
     if (Dungeon && Dungeon->AlgorithmView) {
-        OrbitPitch = FMath::Clamp(OrbitPitch + V * .33, -79., -12.);
+        OrbitPitch = FMath::Clamp(OrbitPitch + V * OrbitLookSpeed, -79., -12.);
         if (V != 0)
             ApplyOrbit();
         return;
     }
-    Pitch = FMath::Clamp(Pitch + V * .16f, -80.f, 80.f);
+    Pitch = FMath::Clamp(Pitch + V * ExploreLookSpeed, -80.f, 80.f);
     Camera->SetRelativeRotation(FRotator(Pitch, 0, 0));
 }
 void AMazeExplorer::ExitGame() {

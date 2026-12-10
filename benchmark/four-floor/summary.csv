@@ -1,0 +1,16 @@
+taskType,caseId,algorithm,successCount,failureCount,meanNs,medianNs,sampleStddevNs
+Search,four_floor_kruskal_12_seed42,AStar,10,0,248830,237600,23887.144380747286
+Search,four_floor_kruskal_12_seed42,BfsIterative,10,0,262810,242200,63104.82372828386
+Search,four_floor_kruskal_12_seed42,BfsRecursive,10,0,275790,271050,35026.194959391942
+Search,four_floor_kruskal_12_seed42,DfsIterative,10,0,139450,136850,10932.240799071747
+Search,four_floor_kruskal_12_seed42,DfsRecursive,10,0,143170,139200,10425.508247669379
+Search,four_floor_prim_12_seed20,AStar,10,0,1086350,1230750,382407.5029772995
+Search,four_floor_prim_12_seed20,BfsIterative,10,0,512280,513250,18338.047878659276
+Search,four_floor_prim_12_seed20,BfsRecursive,10,0,674760,547250,287443.99725086545
+Search,four_floor_prim_12_seed20,DfsIterative,10,0,164670,159750,13440.407566571615
+Search,four_floor_prim_12_seed20,DfsRecursive,10,0,163350,161150,9796.8532362862989
+Search,four_floor_prim_30_seed20,AStar,10,0,5997600,5899450,519554.40951304074
+Search,four_floor_prim_30_seed20,BfsIterative,10,0,5793120,5828950,705514.59989617986
+Search,four_floor_prim_30_seed20,BfsRecursive,0,10,,,
+Search,four_floor_prim_30_seed20,DfsIterative,10,0,4358790,4295700,401610.60867462156
+Search,four_floor_prim_30_seed20,DfsRecursive,0,10,,,

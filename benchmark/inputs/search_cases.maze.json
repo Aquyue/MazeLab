@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "caseId": "two_cells",
+      "maze": {
+        "schemaVersion": 1,
+        "id": "two_cells",
+        "rows": 1,
+        "cols": 2,
+        "seed": 42,
+        "generator": "Manual",
+        "start": [
+          0,
+          0
+        ],
+        "goal": [
+          0,
+          1
+        ],
+        "walls": [
+          [
+            13,
+            7
+          ]
+        ],
+        "specials": []
+      },
+      "expected": {
+        "reachable": true,
+        "minSteps": 1,
+        "minCost": 1
+      }
+    },
+    {
+      "caseId": "same_start_goal",
+      "maze": {
+        "schemaVersion": 1,
+        "id": "same_start_goal",
+        "rows": 1,
+        "cols": 1,
+        "seed": 42,
+        "generator": "Manual",
+        "start": [
+          0,
+          0
+        ],
+        "goal": [
+          0,
+          0
+        ],
+        "walls": [
+          [
+            15
+          ]
+        ],
+        "specials": []
+      },
+      "expected": {
+        "reachable": true,
+        "minSteps": 0,
+        "minCost": 0
+      }
+    },
+    {
+      "caseId": "disconnected",
+      "maze": {
+        "schemaVersion": 1,
+        "id": "disconnected",
+        "rows": 1,
+        "cols": 2,
+        "seed": 42,
+        "generator": "Manual",
+        "start": [
+          0,
+          0
+        ],
+        "goal": [
+          0,
+          1
+        ],
+        "walls": [
+          [
+            15,
+            15
+          ]
+        ],
+        "specials": []
+      },
+      "expected": {
+        "reachable": false
+      }
+    },
+    {
+      "caseId": "unequal_routes",
+      "maze": {
+        "schemaVersion": 1,
+        "id": "unequal_routes",
+        "rows": 2,
+        "cols": 4,
+        "seed": 42,
+        "generator": "Manual",
+        "start": [
+          0,
+          0
+        ],
+        "goal": [
+          1,
+          0
+        ],
+        "walls": [
+          [
+            9,
+            5,
+            5,
+            3
+          ],
+          [
+            12,
+            5,
+            5,
+            6
+          ]
+        ],
+        "specials": []
+      },
+      "expected": {
+        "reachable": true,
+        "minSteps": 1,
+        "minCost": 1
+      }
+    },
+    {
+      "caseId": "open_grid",
+      "maze": {
+        "schemaVersion": 1,
+        "id": "open_grid",
+        "rows": 3,
+        "cols": 3,
+        "seed": 42,
+        "generator": "Manual",
+        "start": [
+          0,
+          0
+        ],
+        "goal": [
+          2,
+          2
+        ],
+        "walls": [
+          [
+            9,
+            1,
+            3
+          ],
+          [
+            8,
+            0,
+            2
+          ],
+          [
+            12,
+            4,
+            6
+          ]
+        ],
+        "specials": []
+      },
+      "expected": {
+        "reachable": true,
+        "minSteps": 4,
+        "minCost": 4
+      }
+    }
+  ]
+}

@@ -21,6 +21,7 @@
 #include <QElapsedTimer>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -89,7 +90,38 @@ void englishOnly(QWidget& root) {
                 REQUIRE(!(c.unicode() >= 0x4e00 && c.unicode() <= 0x9fff));
         }
 }
+void verifyGenerationTextSize() {
+    auto countBounds = [](GenerationStructureView& view, int height) {
+        view.setFixedHeight(height);
+        view.resize(640, height);
+        QImage image(view.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        view.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        QRect bounds;
+        // At this width, only the count is drawn in the left 120 logical pixels.
+        for (int row = 0; row < image.height(); ++row)
+            for (int col = 0; col < 120; ++col) {
+                const auto pixel = image.pixel(col, row);
+                if (qAlpha(pixel) > 128 && qRed(pixel) > 110)
+                    bounds |= QRect(col, row, 1, 1);
+            }
+        return bounds;
+    };
+    GenerationReplayState state;
+    state.components = 332;
+    state.heap.resize(3);
+    for (bool prim : {false, true}) {
+        GenerationStructureView view(prim);
+        view.setFrame(&state, nullptr);
+        const auto compact = countBounds(view, 110);
+        const auto regular = countBounds(view, 132);
+        REQUIRE(!compact.isEmpty() && !regular.isEmpty());
+        REQUIRE(std::abs(compact.width() - regular.width()) <= 1);
+        REQUIRE(std::abs(compact.height() - regular.height()) <= 1);
+    }
+}
 void verifyGenerationVisuals() {
+    verifyGenerationTextSize();
     NewMazeDialog dialog;dialog.resize(1280,720);dialog.show();
     child<QLineEdit>(dialog,"seedLineEdit")->setText("1069000479");
     until([&]{return dialog.previewReady();});
@@ -144,13 +176,19 @@ void verifyGenerationVisuals() {
     REQUIRE(child<QDialog>(dialog,"kruskalDetails")->isVisible());
     REQUIRE(child<QPlainTextEdit>(dialog,"kruskalDsu")->toPlainText().contains("[399]"));
     REQUIRE(child<QPlainTextEdit>(dialog,"kruskalDsu")->toPlainText().contains("Root A:"));
-    REQUIRE(child<QPlainTextEdit>(dialog,"kruskalDsu")->font().family()==QApplication::font().family());
+    auto* dsuText = child<QPlainTextEdit>(dialog, "kruskalDsu");
+    REQUIRE(dsuText->font().family() == QApplication::font().family());
+    REQUIRE(dsuText->palette().color(QPalette::Text) == QColor("#242833"));
+    REQUIRE(dsuText->palette().color(QPalette::Base) == QColor("#FFFFFF"));
     REQUIRE(left->size()==originalSize);
     REQUIRE(child<QDialog>(dialog,"kruskalDetails")->grab().save(captures+"/dsu-details.png"));
     child<QPushButton>(dialog,"kruskalDetailsButton")->click();
     child<QPushButton>(dialog,"primDetailsButton")->click();
     const auto& array=preview->timeline().states[1].heap;REQUIRE(array.size()>8);
-    const auto text=child<QPlainTextEdit>(dialog,"primHeap")->toPlainText();
+    auto* heapText = child<QPlainTextEdit>(dialog, "primHeap");
+    REQUIRE(heapText->palette().color(QPalette::Text) == QColor("#242833"));
+    REQUIRE(heapText->palette().color(QPalette::Base) == QColor("#FFFFFF"));
+    const auto text = heapText->toPlainText();
     REQUIRE(text.contains(QString("[%1]").arg(array.size()-1)));
     REQUIRE(child<QLabel>(dialog,"primDetailsSummary")->text().contains("Candidate:"));
     REQUIRE(text.contains("Heap Array") && text.contains("Last Pop"));
@@ -320,7 +358,19 @@ void verifyMazeSetup() {
             mechanicsBox->setChecked(mechanics);
             generate->click();
             until([&] { return use->isVisible(); });
-            const auto* preview = child<GenerationPreviewWidget>(*setup, "generationPreview");
+            auto* preview = child<GenerationPreviewWidget>(*setup, "generationPreview");
+            if (!mechanics) {
+                preview->pause();
+                preview->seek(35);
+                for (const auto size : {QSize(760, 540), QSize(1920, 1080)}) {
+                    window.resize(size);
+                    QApplication::processEvents();
+                    const auto name = QString("/setup-preview-%1-%2.png")
+                                          .arg(side == 0 ? "kruskal" : "prim").arg(window.width());
+                    REQUIRE(window.grab().save(captures + name));
+                }
+                window.resize(1280, 720);
+            }
             const auto& track = preview->timeline().preview()->tracks[side];
             REQUIRE(track.result.maze && !track.events.empty());
             auto selected = *track.result.maze;

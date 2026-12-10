@@ -34,6 +34,7 @@ QWidget#header, QWidget#toolbar, QWidget#playbar { background:#1c222b; border:1p
 QLabel { background:transparent; border:0; }
 QFrame[metric="true"] { background:#1B2430; border:1px solid #766B4A; border-radius:4px; }
 QWidget[generationPanel="true"] { background:#242833; }
+QPlainTextEdit#kruskalDsu, QPlainTextEdit#primHeap { background-color:#FFFFFF; color:#242833; }
 QTableWidget { background:#1B2430; alternate-background-color:#242833; color:#D5D9E2; gridline-color:#454D5A; selection-background-color:#51432B; selection-color:#FFFFFF; }
 QTableWidget::item { color:#D5D9E2; padding:4px 6px; }
 QHeaderView::section { background:#29313D; color:#E2E5EB; border:1px solid #454D5A; padding:6px 5px; font-weight:600; }

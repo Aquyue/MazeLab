@@ -55,6 +55,16 @@ void AMazeDungeonGameMode::SmokeTest() {
     bool Ok = Dungeon->Ready && Explorer && Overlay->IsInViewport();
     FString Route, Report;
     FParse::Value(FCommandLine::Get(), TEXT("MazeRoute="), Route);
+    if (Ok && !Dungeon->AlgorithmView) {
+        const auto YawStart = Explorer->GetActorRotation().Yaw;
+        Explorer->LookX(25);
+        Explorer->LookY(10);
+        const auto YawDelta = FMath::FindDeltaAngleDegrees(YawStart, Explorer->GetActorRotation().Yaw);
+        Ok &= FMath::IsNearlyEqual(YawDelta, 4.8, .001) &&
+              FMath::IsNearlyEqual(Explorer->Pitch, 1.92f, .001f);
+        Report += FString::Printf(TEXT("Explore look yaw=%.2f pitch=%.2f\n"), YawDelta, Explorer->Pitch);
+        Explorer->ResetRun();
+    }
     if (Ok && Dungeon->Maze.floors() > 1) {
         Ok &= Dungeon->FloorMaps.Num() == 4 && Dungeon->Maze.validateBase().valid;
         Ok &= !Dungeon->ReferencePath.empty() && !Dungeon->ShowSolution;
@@ -63,8 +73,15 @@ void AMazeDungeonGameMode::SmokeTest() {
         if (Dungeon->AlgorithmView) {
             Ok &= !Dungeon->Trace.IsEmpty() && Dungeon->TraceCursor == 0;
             const auto OrbitStart = Explorer->GetActorLocation();
+            const auto ViewStart = Explorer->GetActorRotation();
             Explorer->LookX(25);
             Explorer->LookY(10);
+            const auto ViewTurned = Explorer->GetActorRotation();
+            const auto YawDelta = FMath::FindDeltaAngleDegrees(ViewStart.Yaw, ViewTurned.Yaw);
+            const auto PitchDelta = FMath::FindDeltaAngleDegrees(ViewStart.Pitch, ViewTurned.Pitch);
+            Ok &= FMath::IsNearlyEqual(YawDelta, 9.9, .001) &&
+                  FMath::IsNearlyEqual(PitchDelta, 3.96, .001);
+            Report += FString::Printf(TEXT("AlgorithmView look yaw=%.2f pitch=%.2f\n"), YawDelta, PitchDelta);
             const auto OrbitTurned = Explorer->GetActorLocation();
             Explorer->Zoom(1);
             Ok &= !OrbitTurned.Equals(OrbitStart) && !Explorer->GetActorLocation().Equals(OrbitTurned);

@@ -1,8 +1,9 @@
 #include "gui/GenerationStructureView.h"
 #include "gui/GameTheme.h"
+#include <QFontMetricsF>
 #include <QPainter>
-#include <QPainterPath>
 #include <algorithm>
+#include <array>
 #include <cmath>
 using namespace mazelab;
 namespace {
@@ -117,7 +118,8 @@ std::vector<std::uint64_t> GenerationStructureView::displayedHeapEntries() const
 void GenerationStructureView::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.scale(1, height() / 96.0);
+    // Adapt layout coordinates to the available height without scaling the font.
+    const auto y = [this](double value) { return value * height() / 96.0; };
     auto body = font();
     body.setPixelSize(14);
     p.setFont(body);
@@ -126,83 +128,116 @@ void GenerationStructureView::paintEvent(QPaintEvent*) {
         p.drawText(rect(), Qt::AlignCenter, "Waiting for generation");
         return;
     }
+    auto small = body;
+    small.setPixelSize(12);
+    const QFontMetricsF bodyMetrics(body, this);
+    const QFontMetricsF smallMetrics(small, this);
     const QString count = QString(prim_ ? "Heap: %1" : "Components: %1")
                               .arg(prim_ ? state_->heap.size() : state_->components);
-    p.setPen(ink);
-    p.drawText(QRectF(0, 20, 130, 66), Qt::AlignVCenter | Qt::AlignLeft, count);
-    const double left = std::min(126.0, width() * .29), right = width() - 4;
+    const double countWidth = bodyMetrics.horizontalAdvance(count) + 2;
+    const double right = width() - 4;
+
     if (prim_) {
-        const double center = (left + right) / 2;
-        if (state_->heap.empty()) {
-            p.setPen(muted);
-            p.drawText(QRectF(left, 20, right - left, 60), Qt::AlignCenter, "Empty heap");
-        } else {
-            const double w = std::min(76.0, (right - left - 22) / 2), h = 31;
-            const std::array<QPointF, 3> positions{QPointF(center, 22),
-                                                   QPointF(center - (right - left) * .24, 70),
-                                                   QPointF(center + (right - left) * .24, 70)};
-            const auto n = std::min<std::size_t>(3, state_->heap.size());
-            for (std::size_t i = 1; i < n; ++i)
-                arrow(p, positions[0] + QPointF(0, h / 2), positions[i] - QPointF(0, h / 2));
-            const auto* change = event_ ? std::get_if<HeapPayload>(&event_->payload) : nullptr;
-            for (std::size_t i = 0; i < n; ++i) {
-                const auto& value = state_->heap[i];
-                const bool hot =
-                    change && (change->index == i ||
-                               (event_->kind == StepKind::HeapSwap && change->otherIndex == i));
-                node(p, QRectF(positions[i] - QPointF(w / 2, h / 2), QSizeF(w, h)),
-                     QString("#%1\nw%2").arg(value.entryId).arg(value.priority), hot);
-            }
-            if (change) {
-                p.setPen(gold);
-                auto small = body;
-                small.setPixelSize(12);
-                p.setFont(small);
-                QString operation;
-                if (event_->kind == StepKind::HeapPop)
-                    operation = QString("Popped #%1").arg(change->entryId);
-                else if (event_->kind == StepKind::HeapPush)
-                    operation = QString("Push #%1 [%2]").arg(change->entryId).arg(change->index);
-                else if (event_->kind == StepKind::HeapSwap)
-                    operation =
-                        QString("Swap [%1] / [%2]").arg(change->index).arg(change->otherIndex);
-                p.drawText(QRectF(0, 65, left - 4, 25), Qt::AlignLeft | Qt::AlignBottom, operation);
-            }
+        const auto* change = event_ ? std::get_if<HeapPayload>(&event_->payload) : nullptr;
+        QString operation;
+        if (change) {
+            if (event_->kind == StepKind::HeapPop)
+                operation = QString("Popped #%1").arg(change->entryId);
+            else if (event_->kind == StepKind::HeapPush)
+                operation = QString("Push #%1 [%2]").arg(change->entryId).arg(change->index);
+            else if (event_->kind == StepKind::HeapSwap)
+                operation = QString("Swap [%1] / [%2]").arg(change->index).arg(change->otherIndex);
         }
-    } else {
-        const auto n = nodes_.size();
-        const double w =
-            std::min(62.0, (right - left - std::max(0.0, static_cast<double>(n) - 1) * 22) /
-                               std::max<std::size_t>(1, n));
-        const double total = n * w + (n ? n - 1 : 0) * 22;
-        const double start = left + (right - left - total) / 2;
+        std::array<QString, 3> labels;
+        const auto n = std::min(labels.size(), state_->heap.size());
+        double minNodeWidth = 0;
         for (std::size_t i = 0; i < n; ++i) {
-            const QRectF box(start + i * (w + 22), 34, w, 32);
-            const bool hot = event_ && (event_->kind == StepKind::ParentChange ||
-                                        event_->kind == StepKind::UnionDone);
-            node(p, box, QString::number(nodes_[i]), hot);
-            if (i) {
-                // Rejected edges show equality, never invent a parent relationship.
-                if (state_->rejected) {
-                    p.setPen(muted);
-                    p.drawText(QRectF(box.left() - 22, 34, 22, 32), Qt::AlignCenter, "=");
-                } else if (nodes_[i - 1] == nodes_[i]) {
-                    p.setPen(muted);
-                    p.drawText(QRectF(box.left() - 22, 34, 22, 32), Qt::AlignCenter, "=");
-                } else if (nodes_[i - 1] < state_->parents.size() &&
-                           state_->parents[nodes_[i - 1]] == nodes_[i])
-                    arrow(p, QPointF(box.left() - 22, 50), QPointF(box.left() - 3, 50), hot);
-                else {
-                    p.setPen(muted);
-                    p.drawText(QRectF(box.left() - 22, 34, 22, 32), Qt::AlignCenter, "·");
-                }
-            }
+            const auto& value = state_->heap[i];
+            const auto entry = QString("#%1").arg(value.entryId);
+            const auto weight = QString("w%1").arg(value.priority);
+            labels[i] = entry + '\n' + weight;
+            minNodeWidth = std::max({minNodeWidth, bodyMetrics.horizontalAdvance(entry) + 12,
+                                    bodyMetrics.horizontalAdvance(weight) + 12});
         }
-        p.setPen(muted);
-        auto small = body;
-        small.setPixelSize(12);
-        p.setFont(small);
-        p.drawText(QRectF(left, 74, right - left, 18), Qt::AlignCenter,
-                   "DSU internal parent links");
+        const double operationWidth = smallMetrics.horizontalAdvance(operation) + 2;
+        const double side = std::max({countWidth + 8, operationWidth + 8,
+                                      std::min(126.0, width() * .29)});
+        const bool stacked = right - side < std::max(90.0, 2 * minNodeWidth + 12);
+        const double left = stacked ? 0 : side;
+        const double center = (left + right) / 2;
+        p.setPen(ink);
+        p.drawText(stacked ? QRectF(0, 0, countWidth, y(20))
+                           : QRectF(0, y(20), countWidth, y(66)),
+                   Qt::AlignVCenter | Qt::AlignLeft, count);
+        if (n == 0) {
+            p.setPen(muted);
+            p.drawText(QRectF(left, y(20), right - left, y(60)), Qt::AlignCenter, "Empty heap");
+            return;
+        }
+        const double w = std::min(76.0, (right - left - 12) * .46), h = y(31);
+        const double spread = (right - left) * .24;
+        const double childY = y(stacked ? 77 : 70);
+        const std::array<QPointF, 3> positions{
+            QPointF(center, y(stacked ? 36 : 22)), QPointF(center - spread, childY),
+            QPointF(center + spread, childY)};
+        for (std::size_t i = 1; i < n; ++i)
+            arrow(p, positions[0] + QPointF(0, h / 2), positions[i] - QPointF(0, h / 2));
+        for (std::size_t i = 0; i < n; ++i) {
+            const bool hot =
+                change && (change->index == i ||
+                           (event_->kind == StepKind::HeapSwap && change->otherIndex == i));
+            node(p, QRectF(positions[i] - QPointF(w / 2, h / 2), QSizeF(w, h)), labels[i], hot);
+        }
+        if (!operation.isEmpty()) {
+            p.setPen(gold);
+            p.setFont(small);
+            const QRectF operationBox = stacked ? QRectF(countWidth + 8, 0, right - countWidth - 8, y(20))
+                                                 : QRectF(0, y(65), side - 4, y(25));
+            p.drawText(operationBox, stacked ? Qt::AlignRight | Qt::AlignVCenter
+                                              : Qt::AlignLeft | Qt::AlignBottom, operation);
+        }
+        return;
     }
+
+    const auto caption = QStringLiteral("DSU internal parent links");
+    const auto n = nodes_.size();
+    const auto gaps = n > 0 ? n - 1 : 0;
+    double minNodeWidth = 0;
+    for (auto id : nodes_)
+        minNodeWidth = std::max(minNodeWidth,
+                                bodyMetrics.horizontalAdvance(QString::number(id)) + 12);
+    const double side = std::max(countWidth + 8, std::min(126.0, width() * .29));
+    const bool stacked = right - side < std::max(smallMetrics.horizontalAdvance(caption) + 4,
+                                                 n * minNodeWidth + gaps * 22);
+    const double left = stacked ? 0 : side;
+    const double gap = gaps ? std::clamp((right - left - n * minNodeWidth) / gaps, 12.0, 22.0) : 0;
+    const double w = std::min(62.0, (right - left - gaps * gap) / std::max<std::size_t>(1, n));
+    const double total = n * w + gaps * gap;
+    const double start = left + (right - left - total) / 2;
+    p.setPen(ink);
+    p.drawText(stacked ? QRectF(0, 0, countWidth, y(20))
+                       : QRectF(0, y(20), countWidth, y(66)),
+               Qt::AlignVCenter | Qt::AlignLeft, count);
+    for (std::size_t i = 0; i < n; ++i) {
+        const QRectF box(start + i * (w + gap), y(34), w, y(32));
+        const bool hot = event_ && (event_->kind == StepKind::ParentChange ||
+                                    event_->kind == StepKind::UnionDone);
+        node(p, box, QString::number(nodes_[i]), hot);
+        if (i == 0)
+            continue;
+        const QRectF link(box.left() - gap, box.top(), gap, box.height());
+        if (!state_->rejected && nodes_[i - 1] != nodes_[i] &&
+            nodes_[i - 1] < state_->parents.size() &&
+            state_->parents[nodes_[i - 1]] == nodes_[i]) {
+            arrow(p, QPointF(link.left(), box.center().y()),
+                  QPointF(link.right() - 3, box.center().y()), hot);
+        } else {
+            p.setPen(muted);
+            p.drawText(link, Qt::AlignCenter,
+                       state_->rejected || nodes_[i - 1] == nodes_[i] ? "=" : "·");
+        }
+    }
+    p.setPen(muted);
+    p.setFont(small);
+    p.drawText(QRectF(left, y(74), right - left, y(18)), Qt::AlignCenter, caption);
 }

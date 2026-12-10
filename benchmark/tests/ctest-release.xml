@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="Win32-ninja"
+	tests="13"
+	failures="0"
+	disabled="0"
+	skipped="0"
+	hostname="LAPTOP-ELV6KMD6"
+	time="17"
+	timestamp="2026-12-09T11:20:08"
+	>
+	<testcase name="test_search" classname="test_search" time="0.162409" status="run">
+		<properties/>
+		<system-out>PASS JSON fixtures / all five options
+PASS DFS recursive/explicit stack discovery and expansion order
+PASS BFS layer recursion matches FIFO order
+PASS goal not counted as expanded; boundary resource limits
+PASS timeout and pre-cancel statuses
+PASS cancel from another thread and independent new run
+PASS trace cap preserves result and finish event
+PASS invalid input and observer exception
+PASS exception preserves counters and returns no final path
+PASS path validation rejects corrupted actions/state/coordinates/cost
+PASS binary heap callback replays real array operations
+PASS maximum 60x60 grid and native recursion protection
+</system-out>
+	</testcase>
+	<testcase name="test_mechanics" classname="test_mechanics" time="0.0347219" status="run">
+		<properties/>
+		<system-out>PASS all mechanics fixtures and five searches
+PASS keys persist and complete-state search revisits positions
+PASS key pickup sets inventory, unlocks matching door, invalid move preserves state
+PASS key ID 0 sets bit 0 and represents one collected key
+PASS switch toggles only on entry; gate condition applies to entry
+PASS portal one operation, entry plus landing coordinates; A* zero h
+PASS trap shortest steps differs from minimum cost; hint uses current state
+PASS manual replay and real mechanism events
+PASS malformed mechanisms and unchanged maze snapshot
+PASS 200 random cyclic/blocked mechanism maps against independent Dijkstra
+</system-out>
+	</testcase>
+	<testcase name="test_benchmark" classname="test_benchmark" time="0.0568019" status="run">
+		<properties/>
+		<system-out>PASS fixed statistics: median, mean, sample standard deviation
+PASS SHA-256 independent known vectors and multi-block input
+PASS same snapshot, excluded warmups, progress, no trace
+PASS failed rows retained, unknown result values blank, CSV quoting and Unicode path
+PASS per-run initial state and limits equal for all algorithms
+PASS cancellation stops batch and reports partial raw data
+PASS invalid configurations and export filesystem errors
+PASS input-file exact-byte hash and maze hash mutation
+PASS invalid generation success exports InternalError; unknown exceptions stay in rows
+PASS generation adapter receives identical seed, SharedWeights/Custom, no sink
+</system-out>
+	</testcase>
+	<testcase name="test_union_find" classname="test_union_find" time="0.0264138" status="run">
+		<properties/>
+		<system-out>PASS 初始化：每个元素自成一集
+PASS 合并：同集合返回 false，不同集合返回 true
+PASS 路径压缩：链式合并后父指针直接指向根
+PASS 按大小合并：小集合并入大集合
+PASS 非法索引：不崩溃且返回明确结果
+PASS 计数：findCount/uniteCount 反映实际调用
+PASS 事件：成功合并发 UnionDone，父指针变化发 ParentChange
+PASS 事件：配额耗尽后置 truncated 且不再回调
+</system-out>
+	</testcase>
+	<testcase name="test_min_heap" classname="test_min_heap" time="0.0230693" status="run">
+		<properties/>
+		<system-out>PASS 空堆：pop 返回空、top 返回空指针
+PASS 升序出堆：乱序入堆顺序正确
+PASS 重复优先级：全部取出且数量正确
+PASS 自定义比较器：less 决定谁先出堆
+PASS 随机对拍：与 std::priority_queue 出堆序列一致
+PASS 观察回调：不改变出堆结果，且事件反映真实操作
+PASS 容量与清空：size/capacity 随操作变化
+</system-out>
+	</testcase>
+	<testcase name="test_generation" classname="test_generation" time="0.0349446" status="run">
+		<properties/>
+		<system-out>PASS 生成：1x1 / 1xN / Nx1 都满足 Perfect Maze
+PASS 生成：多尺寸多种子连通无环且恰好 V-1 条通道
+PASS 生成：同种子同算法结果完全复现
+PASS 生成：不同种子产生不同形态
+PASS 比较：SharedWeights 下两算法输出同一棵生成树
+PASS 比较：Effect 模式下形态可以不同，但都必须合法
+PASS JSON：序列化后载入得到等价模型
+PASS JSON：带机制的迷宫往返后特殊元素不变
+PASS JSON：坏文件必须报错，不能静默修复
+PASS 布局：钥匙/门、传送门、陷阱、开关各就位且结构合法
+PASS 布局：数量超出限制或格子不够返回明确错误
+PASS 参数：非法尺寸/越界报错，起终点重合合法
+PASS 取消：预先取消的任务返回 Cancelled 且不产出迷宫
+PASS 事件：RunStarted/RunFinished 各一次，序号从 0 连续
+PASS 事件：配额为 0 时只保留生命周期事件
+PASS 难度预设：尺寸随难度变化，自定义不改尺寸
+PASS 生成器直接调用：接口入...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+	<testcase name="test_integration" classname="test_integration" time="3.42891" status="run">
+		<properties/>
+		<system-out>PASS real generation -&gt; five solvers -&gt; path replay
+PASS four-floor perfect mazes, reversible stairs and global searches
+PASS four-floor staged controls, cross-floor portals and capped replay
+PASS previously crowded seeds disperse mechanics and remain deterministic
+PASS SharedWeights identical MST across dimensions, seeds and start positions
+PASS Effect records the actual algorithm-derived seeds
+PASS difficulty picks specified distance rank and earliest tie
+PASS one-cell generation honors cancellation and timeout; coincident endpoints allowed
+PASS generation comparison event sequence and trace-independent results
+PASS mechanism workflow -&gt; JSON disk roundtrip -&gt; manual replay
+PASS workflow aborts invalid layouts and preserves validation resource status
+PASS committed A example files are solvable through real MazeIO
+PASS real generation benchmark and CSV export; no injected adapter
+</system-out>
+	</testcase>
+	<testcase name="test_replay" classname="test_replay" time="0.0402981" status="run">
+		<properties/>
+		<system-out>PASS real solver traces preserve metrics, complete-state identity and final path
+PASS actual heap callbacks reconstruct root, entry identity and pop order
+PASS trace truncation remains explicit without inventing omitted state
+PASS coincident endpoints have a real one-cell path without movement events
+</system-out>
+	</testcase>
+	<testcase name="test_layout" classname="test_layout" time="1.33466" status="run">
+		<properties/>
+		<system-out>PASS staged controls remain mandatory with portals, and all five solvers replay them
+PASS multiple pairs and degree-four barrier components are supported without changing walls
+PASS same input reproduces while feasible layout seeds vary actual controls and barriers
+PASS quality checks detect a cross-region portal bypass and a key behind its own door
+PASS zero types, portal-only, no mechanisms and impossible linear/small layouts keep honest statuses
+PASS shared cancellation and timeout budgets reach layout and full-state verification
+LAYOUT BATCH total=70 success=70 construction_failure=0 resource_failure=0
+PASS batch audit across generators, sizes, presets and seeds records every failure
+</system-out>
+	</testcase>
+	<testcase name="test_feedback" classname="test_feedback" time="0.0491126" status="run">
+		<properties/>
+		<system-out>PASS real move feedback respects IDs, repeated keys, toggle and extra cost
+PASS real trace transitions preserve whole branch states and validated final moves
+PASS legacy missing context stays explicit and never invents acquired keys
+</system-out>
+	</testcase>
+	<testcase name="test_generation_replay" classname="test_generation_replay" time="0.273687" status="run">
+		<properties/>
+		<system-out>PASS real generation events: wall parity, independent DSU connectivity and heap pop minima
+PASS all difficulty modes preserve candidate choice and actual derived seeds; cached adoption
+PASS one cell, large maps, partial traces, resource limits and workflow propagation
+</system-out>
+	</testcase>
+	<testcase name="test_explorer" classname="test_explorer" time="0.826106" status="run">
+		<properties/>
+		<system-out>C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/ctest-temp/test_explorer-YbNpKp/探索 test/maze-JDYigA/session.json
+C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/ctest-temp/test_explorer-YbNpKp/探索 test/maze-LEtUQM/session.json
+C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/ctest-temp/test_explorer-YbNpKp/探索 test/maze-LhQFNx/session.json
+C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/ctest-temp/test_explorer-YbNpKp/探索 test/maze-MboNXp/session.json
+C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/ctest-temp/test_explorer-YbNpKp/探索 test/maze-VLqIgk/session.json
+</system-out>
+	</testcase>
+	<testcase name="test_gui" classname="test_gui" time="11.488" status="run">
+		<properties/>
+		<system-out>START GUI verification
+PASS real five-algorithm trace seeking, replay identity and speed
+GENERATION size requested 760x540 actual 760x540 min 760x540
+GENERATION size requested 1280x720 actual 1280x720 min 760x540
+GENERATION size requested 1920x1080 actual 1920x1080 min 760x540
+PASS generation UI real DSU/heap binding, complete Details, shared font, settings popup, card selection, responsive controls and state captures
+PASS generation preview controls, stale requests, trace limits, equal maps and captures
+PASS generation preview controls, seeds, stale requests, trace limits, equal maps, captures and exact adoption
+PASS mechanism feedback, real movement costs, five-algorithm branch state, seek and cleanup
+PASS Performance Analysis five-algorithm results, scroll and visual captures
+START production MainWindow
+PASS initial preview, movement, preserved game state and same-map restart
+START actual file dialogs
+Save status: Maze saved: C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d...
+[This part of the test output was removed since it exceeds the threshold of 1024 bytes.]
+</system-out>
+	</testcase>
+</testsuite>

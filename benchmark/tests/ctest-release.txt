@@ -1,0 +1,36 @@
+[OUTPUT] 
+Internal ctest changing into directory: C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/release
+
+[HANDLER_OUTPUT] 
+Test project C:/Users/ZXY/.codex/visualizations/2026/12/09/01a258c9-8837-7202-bdb9-95bce315c8d2/mazelab-benchmark-staging/release
+
+      Start  1: test_search
+ 1/13 Test  #1: test_search ......................   Passed    0.16 sec
+      Start  2: test_mechanics
+ 2/13 Test  #2: test_mechanics ...................   Passed    0.03 sec
+      Start  3: test_benchmark
+ 3/13 Test  #3: test_benchmark ...................   Passed    0.06 sec
+      Start  4: test_union_find
+ 4/13 Test  #4: test_union_find ..................   Passed    0.03 sec
+      Start  5: test_min_heap
+ 5/13 Test  #5: test_min_heap ....................   Passed    0.02 sec
+      Start  6: test_generation
+ 6/13 Test  #6: test_generation ..................   Passed    0.03 sec
+      Start  7: test_integration
+ 7/13 Test  #7: test_integration .................   Passed    3.43 sec
+      Start  8: test_replay
+ 8/13 Test  #8: test_replay ......................   Passed    0.04 sec
+      Start  9: test_layout
+ 9/13 Test  #9: test_layout ......................   Passed    1.33 sec
+      Start 10: test_feedback
+10/13 Test #10: test_feedback ....................   Passed    0.05 sec
+      Start 11: test_generation_replay
+11/13 Test #11: test_generation_replay ...........   Passed    0.27 sec
+      Start 12: test_explorer
+12/13 Test #12: test_explorer ....................   Passed    0.83 sec
+      Start 13: test_gui
+13/13 Test #13: test_gui .........................   Passed   11.49 sec
+
+100% tests passed, 0 tests failed out of 13
+
+Total Test time (real) =  17.80 sec

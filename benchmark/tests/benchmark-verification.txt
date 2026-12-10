@@ -1,0 +1,6 @@
+PASS Search: 1250 raw rows, 125 summaries, 12 fixture hashes, input-file SHA-256
+Statuses: {'Success': 1150, 'NoPath': 100}
+PASS Generation: 300 raw rows, 30 summaries, 0 fixture hashes, input-file SHA-256
+Statuses: {'Success': 300}
+PASS Search: 150 raw rows, 15 summaries, 0 fixture hashes, input-file SHA-256
+Statuses: {'Success': 130, 'ResourceLimit': 20}

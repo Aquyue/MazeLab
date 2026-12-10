@@ -1,4 +1,5 @@
 #include "MazeDungeon.h"
+#include "MazeOverviewPalette.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -126,7 +127,7 @@ void AMazeDungeon::Segment(UInstancedStaticMeshComponent* B, FVector From, FVect
 void AMazeDungeon::BuildSolution() {
     if (ReferencePath.empty())
         return;
-    auto* Route = Batch(TEXT("*4BE159"));
+    auto* Route = Batch(MazeOverviewPalette::FinalPath.Material);
     auto* Portals = Batch(TEXT("*C891FF"));
     const FVector Lift(0, 0, AlgorithmView ? 44 : 15);
     for (const auto& Step : ReferencePath) {
@@ -167,10 +168,10 @@ void AMazeDungeon::ToggleSolution() {
 }
 
 void AMazeDungeon::BuildOverview() {
-    auto* Base = Batch(TEXT("*25303D"));
+    auto* Base = Batch(MazeOverviewPalette::Unvisited.Material);
     auto* Wall = Batch(TEXT("*617286"));
-    auto* Stairs = Batch(TEXT("*D88A22"));
-    auto* Portals = Batch(TEXT("*8C58CA"));
+    auto* Stairs = Batch(MazeOverviewPalette::Stair.Material);
+    auto* Portals = Batch(MazeOverviewPalette::Portal.Material);
     auto* Marks = Batch(TEXT("*DCECEC"));
     for (int I = 0; I < Maze.slotCount(); ++I) {
         const auto P = Maze.position(I);
@@ -213,15 +214,16 @@ void AMazeDungeon::BuildOverview() {
         Component->RegisterComponent();
     }
     // Each channel uses the dense grid index as its instance index, including hidden shafts.
-    for (const auto* Color : {TEXT("*3474BD"), TEXT("*266A5A"), TEXT("*C75F42"), TEXT("*EABD37")}) {
-        auto* Tiles = Batch(Color);
+    for (const auto& Entry : {MazeOverviewPalette::Frontier, MazeOverviewPalette::Visited,
+                              MazeOverviewPalette::Backtrack, MazeOverviewPalette::Current}) {
+        auto* Tiles = Batch(Entry.Material);
         Tiles->SetCullDistances(0, 0);
         for (int I = 0; I < Maze.slotCount(); ++I)
             Tiles->AddInstance(FTransform(FRotator::ZeroRotator, Ground(Maze.position(I)), FVector::ZeroVector));
         Tiles->RegisterComponent();
         TraceTiles.Add(Tiles);
     }
-    TraceLink = Batch(TEXT("*EABD37"));
+    TraceLink = Batch(MazeOverviewPalette::Current.Material);
     TraceLink->SetCullDistances(0, 0);
     TraceLink->RegisterComponent();
     TraceCells.SetNum(Maze.slotCount());

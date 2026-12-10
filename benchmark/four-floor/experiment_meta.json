@@ -1,0 +1,14 @@
+{
+  "compiler": "MSVC 193833145",
+  "buildMode": "Release",
+  "qtVersion": "6.12.1",
+  "operatingSystem": "Windows 10.0.26300",
+  "cpu": "unknown",
+  "ram": "unknown",
+  "timestampUtc": "2026-12-09T03:20:27Z",
+  "status": "Success",
+  "config": {"taskType":"Search","warmupRuns":1,"measuredRuns":10,"limits":{"maxExpandedStates":200000,"maxRecursionDepth":512,"timeoutMs":5000,"maxTraceEvents":1000000},"searchAlgorithms":["BfsIterative","BfsRecursive","DfsIterative","DfsRecursive","AStar"],"generationAlgorithms":["Kruskal","Prim"],"generationSizes":[10,20,30],"generationSeeds":[42,43,44,45,46],"searchCases":[{"caseId":"four_floor_kruskal_12_seed42","mazeHash":"dd5d94771111742ee209ba2b72c8d0942b602dfad07145542075d2b4e650e476","initialState":{"row":0,"col":0,"keysMask":0,"switchesMask":0}},{"caseId":"four_floor_prim_12_seed20","mazeHash":"f7ae7d250d6a45c1389a458c46528e0c312a1d448bf178384787f896fc9471a9","initialState":{"row":0,"col":0,"keysMask":0,"switchesMask":0}},{"caseId":"four_floor_prim_30_seed20","mazeHash":"350392fc77441520dd1a38d6a4b0d27d7698a3f6075efeed00153c215c7bb41b","initialState":{"row":0,"col":0,"keysMask":0,"switchesMask":0}}],"generationCases":[]},
+  "inputs": [{"caseId":"four_floor_kruskal_12_seed42","fileName":"C:\\Users\\ZXY\\.codex\\visualizations\\2026\\12\\09\\01a258c9-8837-7202-bdb9-95bce315c8d2\\mazelab-benchmark-staging\\delivery\\inputs\\four_floor_kruskal_12_seed42.maze.json","sha256":"ceeb9aa554882f6c010f6710ca2e34eadc20d983880df9ed841f3579d1ee6652","mazeHash":"dd5d94771111742ee209ba2b72c8d0942b602dfad07145542075d2b4e650e476"},{"caseId":"four_floor_prim_12_seed20","fileName":"C:\\Users\\ZXY\\.codex\\visualizations\\2026\\12\\09\\01a258c9-8837-7202-bdb9-95bce315c8d2\\mazelab-benchmark-staging\\delivery\\inputs\\four_floor_prim_12_seed20.maze.json","sha256":"4aa6d56072c1f8d0031267b2b6adf707d9a20e608ce2e24b849daea871e1fdff","mazeHash":"f7ae7d250d6a45c1389a458c46528e0c312a1d448bf178384787f896fc9471a9"},{"caseId":"four_floor_prim_30_seed20","fileName":"C:\\Users\\ZXY\\.codex\\visualizations\\2026\\12\\09\\01a258c9-8837-7202-bdb9-95bce315c8d2\\mazelab-benchmark-staging\\delivery\\inputs\\four_floor_prim_30_seed20.maze.json","sha256":"1ce5f4489d28b7a94c3e28d83e46a5371fc8b9aaa24a9ef883da1a4bfe4d5868","mazeHash":"350392fc77441520dd1a38d6a4b0d27d7698a3f6075efeed00153c215c7bb41b"}],
+  "hashEncoding": "SHA-256; source bytes for files, compact schema-v1 row-major JSON for mazeHash",
+  "timingScope": "algorithm initialization through path reconstruction; validation and file/GUI/trace work excluded"
+}

@@ -1,4 +1,5 @@
 #include "MazeDungeon.h"
+#include "MazeOverviewPalette.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Fonts/CompositeFont.h"
@@ -100,16 +101,13 @@ int32 UMazeOverlay::NativePaint(const FPaintArgs& Args, const FGeometry& G, cons
                              Dungeon->PlaybackSpeed, Dungeon->ShowSolution ? TEXT("Hide") : TEXT("Show")),
              15, Ivory);
         Text({36, Size.Y - 80}, TEXT("Mouse Orbit / Tilt     Wheel Zoom     Esc Return"), 15, Ivory);
-        const TCHAR* Labels[] = {TEXT("Unvisited"), TEXT("Frontier"), TEXT("Visited"), TEXT("Backtrack"),
-                                 TEXT("Current"), TEXT("Final Path"), TEXT("Stair"), TEXT("Portal")};
-        const TCHAR* Colors[] = {TEXT("25303D"), TEXT("3474BD"), TEXT("266A5A"), TEXT("C75F42"),
-                                 TEXT("EABD37"), TEXT("4BE159"), TEXT("D88A22"), TEXT("8C58CA")};
         const float X = Size.X - 184;
         Panel({X, 24}, {158, 217});
-        for (int I = 0; I < UE_ARRAY_COUNT(Labels); ++I) {
-            const float Y = 37 + I * 24;
-            Box({X + 12, Y + 2}, {13, 13}, C(FColor::FromHex(Colors[I])));
-            Text({X + 35, Y}, Labels[I], 14, Ivory);
+        float Y = 37;
+        for (const auto& Entry : MazeOverviewPalette::Legend) {
+            Box({X + 12, Y + 2}, {13, 13}, C::FromSRGBColor(FColor::FromHex(Entry.Swatch)));
+            Text({X + 35, Y}, Entry.Label, 14, Ivory);
+            Y += 24;
         }
         return Layer;
     }
